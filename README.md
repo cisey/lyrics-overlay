@@ -4,9 +4,112 @@
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D6.svg)](https://www.microsoft.com/windows)
 
-A lightweight Windows application that displays synced lyrics of the currently playing song (YouTube, Spotify, or any media player that supports Windows Media Controls) in a small always-on-top window.
-
 ![Lyrics Overlay Screenshot](screenshot.png)
+
+<details open>
+<summary><strong>🇹🇷 Türkçe Dokümantasyon (Aç / Kapat)</strong></summary>
+
+Şu anda çalan şarkının (YouTube, Spotify veya Windows Medya Denetimlerini destekleyen herhangi bir medya oynatıcının) senkronize şarkı sözlerini küçük ve her zaman üstte duran bir pencerede gösteren hafif bir Windows uygulamasıdır.
+
+## ✨ Özellikler
+
+- 🎵 Windows Medya API (`winrt` / `winsdk`) üzerinden çalan şarkıyı **otomatik algılama**
+- 🔍 **Çoklu kaynak araması**: LRCLIB, NetEase, KuGou, QQ Music, Musixmatch ve isteğe bağlı (`syncedlyrics` ile) Megalobiz & Genius; senkronize söz bulunamazsa tahmini zamanlamayla senkronize olmayan sözlere otomatik geçiş
+- ⏱️ `[offset:...]` LRC başlık etiketi destekli **gerçek zamanlı senkronize şarkı sözleri**
+- 🔁 İlk eşleşme doğru değilse **alternatif sonuçlar (`Next ▸`) ve tüm kaynaklarda derin arama**
+- 🖱️ **Manuel arama ve `Auto` yenileme** (**Auto** butonuna basmak uzun parçalar için 10 dakikalık süre filtresini de devre dışı bırakır)
+- ⚙️ Şarkı bazında hatırlanan **ayarlanabilir kaydırma (offset)** (`−5s`, `−0.5s`, `Reset`, `+0.5s`, `+5s`)
+- 📜 8 saniye sonra otomatik olarak canlı satıra dönen **fare tekerleği ile gezinme**
+- 👆 Mevcut senkron noktası olarak ayarlamak için **herhangi bir satıra tıklama**
+- 🎨 **9 tema**: Dark, Pure black, Midnight purple, Ocean blue, Forest, Sunset, Neon, Light, Paper
+- 🌈 **8 aktif satır rengi seçeneği**: Theme accent, Yellow, Orange, Green, Blue, Pink, White, Red
+- 🔤 **Özel tipografi**: 6 yazı tipi (`Segoe UI`, `Calibri`, `Georgia`, `Verdana`, `Trebuchet MS`, `Consolas`) ve 5 metin boyutu
+- 🪟 **Katman (overlay) iyileştirmeleri**: Kenarlıklı metinli şeffaf arka plan modu, otomatik gizlenen kontroller, opaklık kaydırıcısı (`30%` – `100%`), sağ alt boyutlandırma tutamacı ve çoklu monitör kenar yapışması
+- 💾 **Yerel şarkı sözü önbelleği ve kalıcı ayarlar** (konum, boyut, opaklık, tema, renk, yazı tipi, şarkı bazlı kaydırmalar)
+- 📌 Göster / Gizle / Çıkış seçenekli **sistem tepsisi simgesi** ve tek örnek (single-instance) koruması
+- 🖥️ **Yüksek DPI (High-DPI) uyumlu**; reklam, takip ve hesap gerektirmez
+
+## 📋 Gereksinimler
+
+- Windows 10 veya Windows 11
+- Python 3.8 veya üzeri
+- `requirements.txt` dosyasında listelenen paketler (Python `< 3.12` sürümünde otomatik olarak `winsdk`, Python `>= 3.12` sürümünde `winrt-Windows.Media.Control` kullanır)
+
+## 🚀 Kurulum
+
+1. Bu depoyu klonlayın veya indirin.
+
+2. Gerekli paketleri yükleyin:
+
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+   *(İsteğe bağlı)* Megalobiz ve Genius yedek kaynaklarını da istiyorsanız `syncedlyrics` paketini kurun:
+
+   ```bash
+   pip install syncedlyrics
+   ```
+
+3. Uygulamayı çalıştırın:
+
+   ```bash
+   python lyrics_overlay.pyw
+   ```
+
+   Veya `lyrics_overlay.pyw` dosyasına çift tıklayın.
+
+## 🎮 Kullanım
+
+- YouTube, Spotify veya desteklenen herhangi bir medya oynatıcıda şarkı çalmaya başlayın.
+- Şarkı sözleri otomatik olarak görünür.
+- Yanlış şarkı sözleri gelirse veya senkron kayarsa:
+  - Alternatif sonuçlar arasında geçiş yapmak veya tüm kaynaklarda derin arama başlatmak için **Next ▸** düğmesine tıklayın.
+  - Şarkı adını elle girmek için **Search** kutusunu veya önbellek kaydını temizleyip yeniden aramak için **Auto** düğmesini kullanın (10 dakikadan uzun videolar için de çalışır).
+  - Kaydırmayı ince ayarlamak için **±0.5s** / **±5s** düğmelerini kullanın (şarkı bazında kaydedilir).
+  - Mevcut senkron noktası yapmak için **herhangi bir şarkı sözü satırına tıklayın**.
+  - Sözler arasında kaydırma yapmak için **fare tekerleğini** kullanın.
+- Tema, aktif satır rengi, yazı tipi, metin boyutu, şeffaf mod, otomatik gizlenen kontroller, kenar yapışması, kayıtlı sözleri temizleme veya günlük dosyasını açma işlemleri için **⚙** simgesine tıklayın (veya şarkı sözü alanına sağ tıklayın).
+- Pencereyi sistem tepsisine gizlemek için **−** simgesine tıklayın.
+- Çıkmak için **✕** simgesine tıklayın.
+
+## ⚙️ Ayarlar ve Veri Dosyaları
+
+Tüm kullanıcı verileri `%USERPROFILE%` dizininde saklanır:
+
+- `%USERPROFILE%\.lyrics_overlay_settings.json` — pencere geometrisi, görünüm tercihleri ve şarkı bazlı kaydırmalar
+- `%USERPROFILE%\.lyrics_overlay_cache.json` — en fazla 300 şarkı için önbelleğe alınmış sözler
+- `%USERPROFILE%\.lyrics_overlay.log` — tanı günlük dosyası (~300 KB civarında otomatik döndürülür)
+
+Sıfırlamak için `.lyrics_overlay_settings.json` veya `.lyrics_overlay_cache.json` dosyasını silin (ya da ayarlar menüsündeki **Clear saved lyrics** seçeneğini kullanın).
+
+## 🔒 Gizlilik
+
+Hesap veya analitik yoktur. Şarkı sözlerini bulmak için medya oynatıcınız tarafından bildirilen şarkı adı, sanatçı ve süre bilgileri `lrclib.net`, `music.163.com` (NetEase), `kugou.com`, `qq.com` adreslerine ve yüklüyse Musixmatch, Megalobiz ile Genius kaynaklarına gönderilir.
+
+NetEase, KuGou, QQ Music, Musixmatch, Megalobiz ve Genius resmi olmayan arayüzler üzerinden kullanıldığı için herhangi bir zamanda çalışmayı durdurabilir. Uygulama kalan kaynaklarla çalışmaya devam eder.
+
+## 📄 Lisans
+
+Bu proje MIT Lisansı ile lisanslanmıştır — ayrıntılar için [LICENSE](LICENSE) dosyasına bakın.
+
+## 🙏 Teşekkürler
+
+- LRCLIB, NetEase, KuGou, QQ Music, Musixmatch ve isteğe bağlı `syncedlyrics` sağlayıcılarından alınan şarkı sözleri
+- `winrt` / `winsdk`, `musicxmatch-api`, `pystray` ve `Pillow` ile geliştirilmiştir
+
+## ⭐ Destek
+
+Bu projeyi faydalı bulduysanız GitHub'da yıldız vermeyi düşünebilirsiniz!
+
+</details>
+
+---
+
+<details>
+<summary><strong>🇬🇧 English Documentation (Open / Close)</strong></summary>
+
+A lightweight Windows application that displays synced lyrics of the currently playing song (YouTube, Spotify, or any media player that supports Windows Media Controls) in a small always-on-top window.
 
 ## ✨ Features
 
@@ -35,18 +138,25 @@ A lightweight Windows application that displays synced lyrics of the currently p
 ## 🚀 Installation
 
 1. Clone or download this repository.
+
 2. Install the required packages:
+
    ```bash
    pip install -r requirements.txt
    ```
+
    *(Optional)* Install `syncedlyrics` as well if you want Megalobiz and Genius fallback sources:
+
    ```bash
    pip install syncedlyrics
    ```
+
 3. Run the application:
+
    ```bash
    python lyrics_overlay.pyw
    ```
+
    Or double-click `lyrics_overlay.pyw`.
 
 ## 🎮 Usage
@@ -91,3 +201,5 @@ This project is licensed under the MIT License — see the [LICENSE](LICENSE) fi
 ## ⭐ Support
 
 If you find this project useful, please consider giving it a star on GitHub!
+
+</details>
