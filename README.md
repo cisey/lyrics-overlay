@@ -9,7 +9,7 @@
 <details open>
 <summary><strong>🇹🇷 Türkçe Dokümantasyon (Aç / Kapat)</strong></summary>
 
-Şu anda çalan şarkının (YouTube, Spotify veya Windows Medya Denetimlerini destekleyen herhangi bir medya oynatıcının) senkronize şarkı sözlerini küçük ve her zaman üstte duran bir pencerede gösteren hafif bir Windows uygulamasıdır.
+YouTube, Spotify veya Windows Medya Denetimlerini destekleyen herhangi bir oynatıcıda çalan şarkının sözlerini anlık olarak ekranda gösteren, her zaman üstte duran hafif bir Windows uygulaması.
 
 ## ✨ Özellikler
 
