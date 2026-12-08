@@ -10,63 +10,68 @@ A lightweight Windows application that displays synced lyrics of the currently p
 
 ## ✨ Features
 
-- 🎵 **Automatic detection** of the currently playing song via the Windows Media API
-- 🔍 **Seven lyrics sources** searched automatically: lrclib.net, NetEase Cloud Music, KuGou, QQ Music, Musixmatch, Megalobiz and Genius
-- 🎯 **Smart matching**: results are checked against the song title, artist and duration, so a different song with a similar name is not picked; weak matches are shown with a warning
-- ⚡ **Fast**: the search stops as soon as a trusted result is found and never waits more than 10 seconds for slow services
-- 💾 **Remembers results**: a song you already found opens instantly next time, without searching
-- ▸ **Next result**: not the right lyrics? Press **Next ▸** to try the next-best result; when the list ends, the other services are searched more thoroughly
-- 📝 **Unsynced fallback**: if only plain lyrics exist, they are shown with estimated timing
-- 🖱️ **Manual search** if the song isn't found automatically
-- ⚙️ **Adjustable offset** (±0.5s, ±5s, reset), **remembered per song**
+- 🎵 **Automatic detection** of the currently playing song via Windows Media API (`winrt` / `winsdk`)
+- 🔍 **Multi-source lookup**: LRCLIB, NetEase, KuGou, QQ Music, Musixmatch, plus optional Megalobiz & Genius (via `syncedlyrics`), with automatic fallback to unsynced lyrics using estimated timing
+- ⏱️ **Real-time synced lyrics** with `[offset:...]` LRC header tag support
+- 🔁 **Alternative results (`Next ▸`) & deep search** across all sources if the first match isn't right
+- 🖱️ **Manual search & `Auto` refresh** (clicking **Auto** also overrides the 10-minute duration filter for long tracks)
+- ⚙️ **Adjustable offset** (`−5s`, `−0.5s`, `Reset`, `+0.5s`, `+5s`) remembered per song
+- 📜 **Mouse-wheel browsing** that automatically returns to the live line after 8 seconds
 - 👆 **Click any line** to set it as the current sync point
-- 📜 **Mouse-wheel scrolling** in both directions (returns to the live line after a few seconds)
-- 🎨 **Nine themes** (Dark, Pure black, Midnight purple, Ocean blue, Forest, Sunset, Neon, Light, Paper) and **eight active-line colors** (or the theme's own accent)
-- 🌫️ **Fading lines**: the current line is big and bright, the lines around it fade out
-- 🫥 **Clean look**: the buttons and search box only appear when you move the mouse over the window
-- 🪟 **Transparent mode**: no window background, only the lyrics floating on your screen (with an outline so they stay readable)
-- 🔤 **Font and text size** choices; resize the window with the corner grip
-- 🔆 **Opacity control** (30% – 100%)
-- 🖱️ **Right-click** the lyrics to open the settings menu (also works in transparent mode)
-- 💾 **Settings are remembered** (position, opacity, theme, color)
-- 📌 **System tray icon** with Show / Hide / Exit
-- 🪟 **Draggable window** that snaps to the screen edges and the taskbar (can be turned off), and always reopens on a visible screen
-- 🧾 **Log file** (⚙ → Open log file); credit lines such as 作词/作曲/Producer are hidden showing which sources were tried for each song
-- 🚫 **No ads, no accounts**
+- 🎨 **9 themes**: Dark, Pure black, Midnight purple, Ocean blue, Forest, Sunset, Neon, Light, Paper
+- 🌈 **8 active-line color options**: Theme accent, Yellow, Orange, Green, Blue, Pink, White, Red
+- 🔤 **Custom typography**: 6 fonts (`Segoe UI`, `Calibri`, `Georgia`, `Verdana`, `Trebuchet MS`, `Consolas`) and 5 text sizes
+- 🪟 **Overlay polish**: Transparent background mode with outlined text, auto-hiding controls, opacity slider (`30%` – `100%`), bottom-right resize grip, and multi-monitor edge snapping
+- 💾 **Local lyrics cache & persistent settings** (position, size, opacity, theme, color, font, per-song offsets)
+- 📌 **System tray icon** with Show / Hide / Exit and single-instance protection
+- 🖥️ **High-DPI aware** and no ads, no tracking, no accounts
 
 ## 📋 Requirements
 
 - Windows 10 or Windows 11
-- Python 3.8 or newer (`winsdk` may not have packages for the very newest Python releases; use the Python version it installs on)
-- Packages listed in `requirements.txt`
+- Python 3.8 or newer
+- Packages listed in `requirements.txt` (automatically uses `winsdk` on Python `< 3.12` and `winrt-Windows.Media.Control` on Python `>= 3.12`)
 
 ## 🚀 Installation
 
 1. Clone or download this repository.
-2. Install the required packages: `pip install -r requirements.txt`
-3. Run the application: `python lyrics_overlay.pyw` or just double-click the file.
+2. Install the required packages:
+   ```bash
+   pip install -r requirements.txt
+   ```
+   *(Optional)* Install `syncedlyrics` as well if you want Megalobiz and Genius fallback sources:
+   ```bash
+   pip install syncedlyrics
+   ```
+3. Run the application:
+   ```bash
+   python lyrics_overlay.pyw
+   ```
+   Or double-click `lyrics_overlay.pyw`.
 
 ## 🎮 Usage
 
 - Start playing a song on YouTube, Spotify, or any supported media player.
 - The lyrics will appear automatically.
 - If the wrong lyrics appear or the sync is off:
-  - Press **Next ▸** to see the next-best result.
-  - Use the **Search** box to manually enter the song name (e.g. `artist song`); **Auto** searches again from scratch.
-  - Use the **±0.5s** / **±5s** buttons to fine-tune the offset.
-  - **Click any lyric line** at the moment it is sung to set the sync point.
-  - Use the **mouse wheel** to look at earlier or later lines.
-- Move the mouse over the window to show the controls. Click the **⚙** icon (or right-click the lyrics) for the theme, colors, font, text size, transparent background, auto-hide and the log file.
-- Click the **−** icon to hide the window to the system tray (available when the tray icon is working).
+  - Click **Next ▸** to cycle through alternative results or trigger a deep search across all sources.
+  - Use the **Search** box to manually enter the song name, or **Auto** to clear the cache entry and re-search (also works for videos longer than 10 minutes).
+  - Use the **±0.5s** / **±5s** buttons to fine-tune the offset (saved per song).
+  - **Click any lyric line** to set it as the current sync point.
+  - Use the **mouse wheel** to scroll through the lyrics.
+- Click the **⚙** icon (or right-click the lyrics area) to change the theme, active-line color, font, text size, transparent mode, auto-hide controls, edge snapping, clear saved lyrics, or open the log file.
+- Click the **−** icon to hide the window to the system tray.
 - Click the **✕** icon to exit.
 
-If a song is not found, open the log file from the ⚙ menu. It lists the searches that were made and which services answered.
+## ⚙️ Settings & Data Files
 
-## ⚙️ Files
+All user data is stored in `%USERPROFILE%`:
 
-Settings are stored in `%USERPROFILE%\.lyrics_overlay_settings.json` (delete it to reset the application).
-The log is stored in `%USERPROFILE%\.lyrics_overlay.log`.
-Saved lyrics are stored in `%USERPROFILE%\.lyrics_overlay_cache.json` (⚙ → Clear saved lyrics to empty it).
+- `%USERPROFILE%\.lyrics_overlay_settings.json` — window geometry, appearance preferences, and per-song offsets
+- `%USERPROFILE%\.lyrics_overlay_cache.json` — cached lyrics for up to 300 songs
+- `%USERPROFILE%\.lyrics_overlay.log` — diagnostic log file (rotated automatically at ~300 KB)
+
+Delete `.lyrics_overlay_settings.json` or `.lyrics_overlay_cache.json` (or use **Clear saved lyrics** in the settings menu) to reset.
 
 ## 🔒 Privacy
 
@@ -76,12 +81,12 @@ NetEase, KuGou, QQ Music, Musixmatch, Megalobiz and Genius are used through unof
 
 ## 📄 License
 
-This project is licensed under the MIT License — see the LICENSE file for details.
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
 
 ## 🙏 Credits
 
-- Lyrics from [lrclib.net](https://lrclib.net), NetEase Cloud Music, KuGou, QQ Music, Musixmatch, Megalobiz and Genius
-- Built with winsdk, musicxmatch-api, syncedlyrics, pystray, and Pillow
+- Lyrics from LRCLIB, NetEase, KuGou, QQ Music, Musixmatch, and optional `syncedlyrics` providers
+- Built with `winrt` / `winsdk`, `musicxmatch-api`, `pystray`, and `Pillow`
 
 ## ⭐ Support
 

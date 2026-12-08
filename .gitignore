@@ -1,5 +1,7 @@
-# Settings file
+# Settings & runtime files
 .lyrics_overlay_settings.json
+.lyrics_overlay_cache.json
+.lyrics_overlay.log*
 
 # Python
 __pycache__/

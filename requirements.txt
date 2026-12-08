@@ -1,4 +1,8 @@
-winsdk>=1.0.0b10
+winsdk>=1.0.0b10; python_version < "3.12"
+winrt-runtime; python_version >= "3.12"
+winrt-Windows.Media.Control; python_version >= "3.12"
 musicxmatch-api
 pystray
 Pillow
+# Optional extra sources (Megalobiz, Genius):
+# syncedlyrics

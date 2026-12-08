@@ -101,14 +101,19 @@ SIZES = [("Small", 14), ("Medium", 17), ("Large", 21), ("Extra large", 26), ("Hu
 
 
 # ---------- Logging & settings ----------
+log_lock = threading.Lock()
+settings_lock = threading.Lock()
+
+
 def log(msg):
-    try:
-        if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > 300000:
-            os.replace(LOG_FILE, LOG_FILE + ".old")
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
-    except Exception:
-        pass
+    with log_lock:
+        try:
+            if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > 300000:
+                os.replace(LOG_FILE, LOG_FILE + ".old")
+            with open(LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+        except Exception:
+            pass
 
 
 def load_settings():
@@ -123,12 +128,19 @@ def load_settings():
     return {}
 
 
-def save_settings(data):
+def _save_settings_locked(data):
     try:
-        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+        tmp = SETTINGS_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, SETTINGS_FILE)
     except Exception:
         pass
+
+
+def save_settings(data):
+    with settings_lock:
+        _save_settings_locked(data)
 
 
 settings = load_settings()
@@ -139,24 +151,26 @@ def song_key(title, artist):
 
 
 def saved_offset(title, artist):
-    try:
-        return float(settings.get("offsets", {}).get(song_key(title, artist), 0.0))
-    except Exception:
-        return 0.0
+    with settings_lock:
+        try:
+            return float(settings.get("offsets", {}).get(song_key(title, artist), 0.0))
+        except Exception:
+            return 0.0
 
 
 def remember_offset(title, artist, value):
     """Remember the sync offset per song (most recent 500 songs)."""
     if not title:
         return
-    offs = settings.setdefault("offsets", {})
-    k = song_key(title, artist)
-    offs.pop(k, None)
-    if abs(value) >= 0.05:
-        offs[k] = round(value, 1)
-    while len(offs) > 500:
-        offs.pop(next(iter(offs)))
-    save_settings(settings)
+    with settings_lock:
+        offs = settings.setdefault("offsets", {})
+        k = song_key(title, artist)
+        offs.pop(k, None)
+        if abs(value) >= 0.05:
+            offs[k] = round(value, 1)
+        while len(offs) > 500:
+            offs.pop(next(iter(offs)))
+        _save_settings_locked(settings)
 
 
 # ---------- Shared state ----------
@@ -167,7 +181,8 @@ state = {
     "lyrics_times": [], "lyrics_lines": [], "message": "Waiting for music...",
     "token": 0, "key": None, "offset": 0.0, "rec_duration": 0,
     "scroll_offset": 0, "scroll_time": 0.0, "source": "", "note": "",
-    "alts": [], "alt_idx": 0, "deep_done": False, "from_cache": False,
+    "alts": [], "alt_idx": 0, "deep_done": False, "deep_running": False,
+    "manual": None, "from_cache": False,
 }
 
 
@@ -244,7 +259,14 @@ JUNK_RE = re.compile(
 def clean_title(title):
     t = (title or "").replace("｜", "|").replace("•", " ")
     t = re.sub(r"\([^)]*\)|\[[^\]]*\]|\{[^}]*\}", " ", t)
-    t = t.split("|")[0]
+    if "|" in t:
+        parts = [p.strip() for p in t.split("|") if p.strip()]
+        if parts:
+            dash_part = next((p for p in parts if re.search(r"\s+[–—-]\s+", p)), None)
+            if dash_part:
+                t = dash_part
+            else:
+                t = next((p for p in parts if JUNK_RE.sub(" ", p).strip(" -–—:")), parts[0])
     t = re.sub(r"\s+[–—]\s+", " - ", t)
     t = JUNK_RE.sub(" ", t)
     return re.sub(r"\s+", " ", t).strip(" -–—:")
@@ -308,9 +330,20 @@ def is_credit(content, position):
     return bool(CREDIT_ZH.match(content) or (position < 10 and CREDIT_EN.match(content)))
 
 
+def _finalize_synced(times, lines):
+    pairs = sorted(zip(times, lines), key=lambda p: p[0])
+    kept = [p for i, p in enumerate(pairs) if not is_credit(p[1], i)]
+    return [p[0] for p in kept], [p[1] for p in kept]
+
+
 def parse_lrc(text):
     times, lines = [], []
+    offset_ms = 0
     for line in (text or "").splitlines():
+        om = re.match(r"^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$", line, re.I)
+        if om:
+            offset_ms = int(om.group(1))
+            continue
         tags = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", line)
         content = re.sub(r"\[[^\]]*\]", "", line).strip()
         if not tags:
@@ -318,9 +351,9 @@ def parse_lrc(text):
         for m, sec in tags:
             times.append(int(m) * 60 + float(sec))
             lines.append(content)
-    pairs = sorted(zip(times, lines), key=lambda p: p[0])
-    kept = [p for i, p in enumerate(pairs) if not is_credit(p[1], i)]
-    return [p[0] for p in kept], [p[1] for p in kept]
+    if offset_ms:
+        times = [max(0.0, t - offset_ms / 1000.0) for t in times]
+    return _finalize_synced(times, lines)
 
 
 def parse_any_synced(text):
@@ -332,12 +365,16 @@ def parse_any_synced(text):
             arr = json.loads(s)
             times, lines = [], []
             for it in arr:
+                if not isinstance(it, dict):
+                    continue
                 tt = it.get("time", {})
                 sec = tt.get("total") if isinstance(tt, dict) else tt
+                if sec is None:
+                    continue
                 times.append(float(sec))
                 lines.append(str(it.get("text", "")).strip())
             if times:
-                return times, lines
+                return _finalize_synced(times, lines)
         except Exception:
             pass
     return parse_lrc(text)
@@ -715,6 +752,7 @@ def src_qqmusic(queries, qtl, duration, manual):
 
 _mxm = None
 _mxm_failures = 0     # after 3 failures in a row the unofficial library is skipped for this session
+_mxm_lock = threading.Lock()
 
 
 def _mxm_tracks(results):
@@ -748,13 +786,17 @@ def src_musixmatch(queries, qtl, duration, manual):
     """Best effort: unofficial library, never raises."""
     global _mxm, _mxm_failures
     cands = []
-    if not MUSIXMATCH_AVAILABLE or _mxm_failures >= 3:
+    if not MUSIXMATCH_AVAILABLE:
         return cands
-    try:
+    with _mxm_lock:
+        if _mxm_failures >= 3:
+            return cands
         if _mxm is None:
             _mxm = MusixMatchAPI()
+        mxm = _mxm
+    try:
         for q in queries[:2]:
-            tracks = _mxm_tracks(_mxm.search_tracks(q))
+            tracks = _mxm_tracks(mxm.search_tracks(q))
             log("Musixmatch '" + q + "': " + str(len(tracks)) + " tracks")
             for tr in tracks[:3]:
                 tid = tr.get("track_id")
@@ -765,16 +807,19 @@ def src_musixmatch(queries, qtl, duration, manual):
                 sim = best_sim(qtl, name, artist) if (name or artist) else 0.55
                 if sim < MIN_SIM:
                     continue
-                body = _mxm_body(_mxm.get_subtitle(tid))
+                body = _mxm_body(mxm.get_subtitle(tid))
                 c = make_cand("Musixmatch", name, artist, tr.get("track_length"), sim, body, "")
                 if c:
                     cands.append(c)
             if any(is_exact(c, duration, manual) for c in cands):
                 break
-        _mxm_failures = 0
+        with _mxm_lock:
+            _mxm_failures = 0
     except Exception as e:
-        _mxm_failures += 1
-        log("Musixmatch failed (%d/3): %s: %s" % (_mxm_failures, type(e).__name__, str(e)[:100]))
+        with _mxm_lock:
+            _mxm_failures += 1
+            fails = _mxm_failures
+        log("Musixmatch failed (%d/3): %s: %s" % (fails, type(e).__name__, str(e)[:100]))
     return cands
 
 
@@ -809,13 +854,16 @@ def src_extra(queries, duration, manual):
     return cands
 
 
-def run_source(name, fn, cands, errors, counts):
+def run_source(name, fn, cands, errors, counts, res_lock=None):
+    res_lock = res_lock or threading.Lock()
     try:
         res = fn()
-        counts[name] = len(res)
-        cands.extend(res)
+        with res_lock:
+            counts[name] = len(res)
+            cands.extend(res)
     except Exception as e:
-        errors[name] = (type(e).__name__ + ": " + str(e))[:100]
+        with res_lock:
+            errors[name] = (type(e).__name__ + ": " + str(e))[:100]
 
 
 # ---------- Remembering results ----------
@@ -951,6 +999,7 @@ def search_all(title, artist, duration, manual, deep=False):
     """Ask all services. Returns (candidates, errors, counts, first query).
     Normal mode stops as soon as a trusted result exists; deep mode waits for everybody."""
     cands, errors, counts = [], {}, {}
+    res_lock = threading.Lock()
     q0 = manual or ""
     if manual:
         words = manual.split()
@@ -965,25 +1014,33 @@ def search_all(title, artist, duration, manual, deep=False):
     log("%s title=%r artist=%r dur=%s manual=%r" % ("DEEP SEARCH" if deep else "SEARCH", title, artist,
                                                     int(duration), manual))
     log("  pairs=%r queries=%r" % (pairs, queries))
-    run_source("LRCLIB", lambda: src_lrclib(pairs, queries, qtl, duration, manual), cands, errors, counts)
-    if deep or not any(is_exact(c, duration, manual) for c in cands):
+    run_source("LRCLIB", lambda: src_lrclib(pairs, queries, qtl, duration, manual),
+               cands, errors, counts, res_lock)
+    with res_lock:
+        has_exact = any(is_exact(c, duration, manual) for c in cands)
+    if deep or not has_exact:
         others = [("NetEase", lambda: src_netease(queries, qtl, duration, manual)),
                   ("KuGou", lambda: src_kugou(queries, qtl, duration, manual)),
                   ("QQ Music", lambda: src_qqmusic(queries, qtl, duration, manual))]
         if MUSIXMATCH_AVAILABLE:
             others.append(("Musixmatch", lambda: src_musixmatch(queries, qtl, duration, manual)))
-        workers = [threading.Thread(target=run_source, args=(n, f, cands, errors, counts), daemon=True)
+        workers = [threading.Thread(target=run_source, args=(n, f, cands, errors, counts, res_lock), daemon=True)
                    for n, f in others]
         for w in workers:
             w.start()
         deadline = time.time() + SEARCH_DEADLINE
         while time.time() < deadline and any(w.is_alive() for w in workers):
-            if not deep and any(is_exact(c, duration, manual) for c in list(cands)):
-                break   # good enough - do not wait for the slower services
+            if not deep:
+                with res_lock:
+                    if any(is_exact(c, duration, manual) for c in cands):
+                        break   # good enough - do not wait for the slower services
             time.sleep(0.05)
-    if EXTRA_AVAILABLE and (deep or not any(is_exact(c, duration, manual) for c in cands)):
-        run_source("Extra", lambda: src_extra(queries, duration, manual), cands, errors, counts)
-    return list(cands), dict(errors), dict(counts), q0   # late answers from slow services are ignored
+    with res_lock:
+        has_exact = any(is_exact(c, duration, manual) for c in cands)
+    if EXTRA_AVAILABLE and (deep or not has_exact):
+        run_source("Extra", lambda: src_extra(queries, duration, manual), cands, errors, counts, res_lock)
+    with res_lock:
+        return list(cands), dict(errors), dict(counts), q0   # late answers from slow services are ignored
 
 
 def failure_message(cands, errors, q0):
@@ -1039,26 +1096,26 @@ def deep_search(token, title, artist, duration, manual):
     except Exception as e:
         errors["internal"] = (type(e).__name__ + ": " + str(e))[:100]
     log("  deep counts=%r errors=%r" % (counts, errors))
+    picked = None
     with lock:
         if state["token"] != token:
             return
+        state["deep_running"] = False
         known = [a for a, _ in state["alts"]]
         merged = build_alts(known[0] if known else None, known + cands, duration, manual)
         old_ids = set(cand_id(c) for c in known)
         state["alts"] = merged
         state["deep_done"] = True
-        nxt = state["alt_idx"] + 1
         fresh = [i for i, (c, _) in enumerate(merged) if cand_id(c) not in old_ids]
         if fresh:
             state["alt_idx"] = fresh[0]
             set_lyrics(merged[fresh[0]][0], merged[fresh[0]][1], duration)
             state["offset"] = 0.0
             state["from_cache"] = False
+            picked = merged[fresh[0]][0]
         else:
             state["note"] = "no other results found"
-    with lock:
-        picked = state["alts"][state["alt_idx"]][0] if state["alts"] else None
-    if picked is not None and not state["note"].startswith("no other"):
+    if picked is not None:
         cache_put(title, artist, picked)
 
 
@@ -1066,8 +1123,9 @@ def next_result():
     """Switch to the next alternative; asks the other services once the list is used up."""
     with lock:
         t, a, d, token = state["title"], state["artist"], state["duration"], state["token"]
+        manual = state["manual"]
         alts, idx, deep_done = state["alts"], state["alt_idx"], state["deep_done"]
-        if not t:
+        if not t and not manual:
             return
         if idx + 1 < len(alts):
             state["alt_idx"] = idx + 1
@@ -1078,6 +1136,9 @@ def next_result():
             state["from_cache"] = False
             picked = c
         elif not deep_done:
+            if state["deep_running"]:
+                return
+            state["deep_running"] = True
             state["message"] = "Searching more sources..." if not state["lyrics_times"] else state["message"]
             state["note"] = "searching more sources..."
             picked = None
@@ -1087,7 +1148,7 @@ def next_result():
     if picked is not None:
         cache_put(t, a, picked)
     else:
-        threading.Thread(target=deep_search, args=(token, t, a, d, None), daemon=True).start()
+        threading.Thread(target=deep_search, args=(token, t, a, d, manual), daemon=True).start()
 
 
 def new_song(title, artist, duration, manual=None, force=False):
@@ -1100,9 +1161,11 @@ def new_song(title, artist, duration, manual=None, force=False):
         state["scroll_offset"] = 0
         state["source"] = ""
         state["note"] = ""
+        state["manual"] = manual
+        state["deep_running"] = False
         state["alts"], state["alt_idx"], state["deep_done"], state["from_cache"] = [], 0, False, False
-        if manual is None and duration > MAX_DURATION:
-            state["message"] = "Doesn't look like a song (video too long)"
+        if manual is None and not force and duration > MAX_DURATION:
+            state["message"] = "Doesn't look like a song (video too long - click Auto to search anyway)"
             return
         if manual is None and not clean_title(title):
             state["message"] = "Waiting for music..."
@@ -1124,838 +1187,886 @@ def song_clock(s):
     return s["position"] + ((time.monotonic() - s["pos_time"]) if s["playing"] else 0.0)
 
 
+def clamped_index(times, lt, scroll):
+    return max(-1, min(bisect_right(times, lt) - 1 + scroll, len(times) - 1))
+
+
 # ====== UI ======  (everything below needs Windows + tkinter)
-import tkinter as tk
-import tkinter.font as tkfont
-from tkinter import messagebox
-
-try:
-    import pystray
-    from PIL import Image, ImageDraw
-except ImportError:
-    pystray = None
-
-try:
-    from winsdk.windows.media.control import (
-        GlobalSystemMediaTransportControlsSessionManager as MediaManager,
-        GlobalSystemMediaTransportControlsSessionPlaybackStatus as PStatus,
-    )
-except ImportError:
-    _r = tk.Tk()
-    _r.withdraw()
-    messagebox.showerror(
-        "Missing package",
-        "The 'winsdk' package is not installed.\n\nOpen a terminal and run:\n\npip install winsdk",
-    )
-    raise SystemExit
-
-# ---------- Appearance settings ----------
-theme_name = settings.get("theme", "dark")
-if theme_name not in THEMES:
-    theme_name = "dark"
-THEME = THEMES[theme_name]
-
-active_color_name = settings.get("active_color", "yellow")
-if active_color_name not in COLORS:
-    active_color_name = "yellow"
-
-font_family = settings.get("font", FONTS[0])
-if font_family not in FONTS:
-    font_family = FONTS[0]
-
-try:
-    font_size = max(12, min(34, int(settings.get("font_size", 17))))
-except Exception:
-    font_size = 17
-
-transparent = bool(settings.get("transparent", False))
-autohide = bool(settings.get("autohide", True))
-snap_enabled = bool(settings.get("snap", True))
-SNAP_DISTANCE = 16       # pixels: how close to an edge before the window snaps to it
-
-KEY = "#010203"          # color that becomes see-through in transparent mode
-HIDE_DELAY = 1.2         # seconds before the controls hide after the mouse leaves
-
-ui_queue = queue.Queue()   # actions requested from other threads (tray menu)
-tray_icon = None
-menu_open = False
-
-
-def is_light():
-    return bool(THEME.get("light"))
-
-
-def active_color():
-    name, dark, light = COLORS[active_color_name]
-    if dark is None:
-        return THEME["accent"]
-    return light if is_light() else dark
-
-
-def mix(c1, c2, f):
-    """Blend two #rrggbb colors; f=0 gives c1, f=1 gives c2."""
-    a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
-    b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
-    return "#%02x%02x%02x" % tuple(int(round(a[i] + (b[i] - a[i]) * f)) for i in range(3))
-
-
-def canvas_bg():
-    return KEY if transparent else THEME["bg"]
-
-
-def outline_color():
-    return "#ffffff" if is_light() else "#000000"
-
-
-def line_color(dist):
-    """dist 0 = current line, 1 and 2 = lines further away (they fade)."""
-    if dist == 0:
-        return active_color()
-    if transparent:
-        return mix(outline_color(), THEME["text"], 0.85 if dist == 1 else 0.6)
-    return mix(THEME["bg"], THEME["passive"], 1.0 if dist == 1 else 0.6)
-
-
-# ---------- Windows media polling ----------
-async def poll_loop():
+def enable_dpi_awareness():
     try:
-        mgr = await MediaManager.request_async()
-    except Exception as e:
-        log("Windows media API unavailable: " + repr(e))
-        return
-    last_err = ""
-    while True:
-        try:
-            sess = mgr.get_current_session()
-            if sess is None:
-                with lock:
-                    state["has_media"] = False
-                    state["playing"] = False
-                    if state["key"] is not None:
-                        state["key"] = None
-                        state["token"] += 1
-                        state["message"] = "Waiting for music..."
-                        state["lyrics_times"], state["lyrics_lines"] = [], []
-                        state["source"] = ""
-                        state["note"] = ""
-            else:
-                props = await sess.try_get_media_properties_async()
-                title, artist = props.title or "", props.artist or ""
-                tl = sess.get_timeline_properties()
-                pos = tl.position.total_seconds()
-                dur = (tl.end_time - tl.start_time).total_seconds()
-                playing = sess.get_playback_info().playback_status == PStatus.PLAYING
-                if playing:
-                    try:
-                        pos += max(0.0, (datetime.now(timezone.utc) - tl.last_updated_time).total_seconds())
-                    except Exception:
-                        pass
-                key = (title, artist)
-                changed = False
-                with lock:
-                    state.update(title=title, artist=artist, duration=dur, position=pos,
-                                 pos_time=time.monotonic(), playing=playing, has_media=True)
-                    if key != state["key"]:
-                        state["key"] = key
-                        changed = True
-                if changed and title:
-                    new_song(title, artist, dur)
-        except Exception as e:
-            if repr(e) != last_err:
-                last_err = repr(e)
-                log("poll error: " + last_err)
-        await asyncio.sleep(0.5)
-
-
-threading.Thread(target=lambda: asyncio.run(poll_loop()), daemon=True).start()
-
-# ---------- Window ----------
-root = tk.Tk()
-root.title("Lyrics Overlay")
-root.overrideredirect(True)
-root.attributes("-topmost", True)
-root.attributes("-alpha", settings.get("opacity", 93) / 100)
-root.configure(bg=canvas_bg())
-
-try:
-    WINDOW_W = max(300, int(settings.get("width", 480)))
-    WINDOW_H = max(220, int(settings.get("height", 340)))
-except Exception:
-    WINDOW_W, WINDOW_H = 480, 340
-
-
-def virtual_screen():
-    try:
-        u = ctypes.windll.user32
-        return u.GetSystemMetrics(76), u.GetSystemMetrics(77), u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
-        return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
-
-
-_vx, _vy, _vw, _vh = virtual_screen()
-_x = settings.get("x", _vx + _vw - WINDOW_W - 20)
-_y = settings.get("y", _vy + 60)
-try:
-    _x = int(min(max(_x, _vx), _vx + _vw - 120))   # keep the window reachable
-    _y = int(min(max(_y, _vy), _vy + _vh - 80))
-except Exception:
-    _x, _y = _vx + 60, _vy + 60
-root.geometry("%dx%d+%d+%d" % (WINDOW_W, WINDOW_H, _x, _y))
-
-f_active = tkfont.Font(root=root, family=font_family, size=font_size, weight="bold")
-f_passive = tkfont.Font(root=root, family=font_family, size=max(9, round(font_size * 0.65)))
-f_small = tkfont.Font(root=root, family=font_family, size=9)
-
-registry = []
-
-
-def reg(widget, role):
-    registry.append((widget, role))
-    return widget
-
-
-def apply_transparency():
-    try:
-        root.attributes("-transparentcolor", KEY if transparent else "")
-    except tk.TclError:
-        pass   # not supported on this platform
-
-
-def apply_theme():
-    th = THEME
-    root.configure(bg=canvas_bg())
-    canvas.configure(bg=canvas_bg())
-    for w, role in registry:
         try:
-            if role in ("top", "panel"):
-                w.configure(bg=th["top"])
-            elif role == "top_label":
-                w.configure(bg=th["top"], fg=th["text"])
-            elif role == "top_button":
-                w.configure(bg=th["top"], fg=th["text"], activebackground=th["button_active"],
-                            activeforeground=th["text"])
-            elif role == "close":
-                w.configure(bg=th["top"], fg=th["text"], activebackground="#c0392b",
-                            activeforeground="white")
-            elif role == "button":
-                w.configure(bg=th["button"], fg=th["text"], activebackground=th["button_active"],
-                            activeforeground=th["text"])
-            elif role == "entry":
-                w.configure(bg=th["entry"], fg=th["text"], insertbackground=th["text"])
-            elif role == "panel_info":
-                w.configure(bg=th["top"], fg=th["info"])
-            elif role == "scale":
-                w.configure(bg=th["top"], fg=th["text"], troughcolor=th["button"])
-        except tk.TclError:
-            pass
-    apply_transparency()
-    request_redraw()
-
-
-_drag = {"x": 0, "y": 0, "px": 0, "py": 0}
-
-
-def drag_start(e):
-    _drag["x"] = e.x_root - root.winfo_x()
-    _drag["y"] = e.y_root - root.winfo_y()
-    _drag["px"], _drag["py"] = e.x_root, e.y_root
-
-
-def work_area():
-    """Primary screen area without the taskbar, as (left, top, right, bottom), or None."""
-    try:
-        import ctypes.wintypes
-        r = ctypes.wintypes.RECT()
-        if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(r), 0):   # SPI_GETWORKAREA
-            return r.left, r.top, r.right, r.bottom
-    except Exception:
-        pass
-    return None
-
-
-def snap_axis(pos, size, lows, highs):
-    """Snap the window start (pos) so its start touches a low edge or its end touches a high edge."""
-    best, best_d = pos, SNAP_DISTANCE + 1
-    for edge in lows:
-        if abs(pos - edge) < best_d:
-            best, best_d = edge, abs(pos - edge)
-    for edge in highs:
-        if abs(pos + size - edge) < best_d:
-            best, best_d = edge - size, abs(pos + size - edge)
-    return best
-
-
-def snap_position(x, y):
-    if not snap_enabled:
-        return x, y
-    w, h = root.winfo_width(), root.winfo_height()
-    xl, xh = [_vx], [_vx + _vw]
-    yl, yh = [_vy], [_vy + _vh]
-    wa = work_area()
-    if wa:
-        xl.append(wa[0]); xh.append(wa[2]); yl.append(wa[1]); yh.append(wa[3])
-    return snap_axis(x, w, xl, xh), snap_axis(y, h, yl, yh)
-
-
-def drag_move(e):
-    x, y = snap_position(e.x_root - _drag["x"], e.y_root - _drag["y"])
-    root.geometry("+%d+%d" % (x, y))
-
-
-def was_click(e):
-    return abs(e.x_root - _drag["px"]) <= 4 and abs(e.y_root - _drag["py"]) <= 4
-
-
-def persist():
-    try:
-        settings["x"] = root.winfo_x()
-        settings["y"] = root.winfo_y()
-        settings["width"] = root.winfo_width()
-        settings["height"] = root.winfo_height()
-        settings["opacity"] = opacity_scale.get()
-        settings["theme"] = theme_name
-        settings["active_color"] = active_color_name
-        settings["font"] = font_family
-        settings["font_size"] = font_size
-        settings["transparent"] = transparent
-        settings["autohide"] = autohide
-        settings["snap"] = snap_enabled
-        save_settings(settings)
-    except Exception:
-        pass
-
-
-def close_app():
-    persist()
-    if tray_icon:
-        try:
-            tray_icon.stop()
+            ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
-    root.destroy()
 
 
-def hide_window():
-    root.withdraw()
+def acquire_single_instance():
+    try:
+        k32 = ctypes.windll.kernel32
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        h = k32.CreateMutexW(None, False, "Local\\CiseyLyricsOverlayMutex")
+        if k32.GetLastError() == 183:   # ERROR_ALREADY_EXISTS
+            if h:
+                k32.CloseHandle(h)
+            return None
+        return h
+    except Exception:
+        return True
 
 
-def show_window():
-    root.deiconify()
+def main():
+    enable_dpi_awareness()
+    mutex_handle = acquire_single_instance()
+    if mutex_handle is None:
+        log("Another instance is already running.")
+        return
+
+    import tkinter as tk
+    import tkinter.font as tkfont
+    from tkinter import messagebox
+
+    try:
+        import pystray
+        from PIL import Image, ImageDraw
+    except ImportError:
+        pystray = None
+
+    try:
+        from winrt.windows.media.control import (
+            GlobalSystemMediaTransportControlsSessionManager as MediaManager,
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus as PStatus,
+        )
+    except ImportError:
+        try:
+            from winsdk.windows.media.control import (
+                GlobalSystemMediaTransportControlsSessionManager as MediaManager,
+                GlobalSystemMediaTransportControlsSessionPlaybackStatus as PStatus,
+            )
+        except ImportError:
+            if mutex_handle not in (None, True):
+                try:
+                    ctypes.windll.kernel32.CloseHandle(mutex_handle)
+                except Exception:
+                    pass
+            _r = tk.Tk()
+            _r.withdraw()
+            messagebox.showerror(
+                "Missing package",
+                "Windows Media Control package is not installed.\n\n"
+                "Open a terminal and run:\n\npip install -r requirements.txt\n"
+                "(or: pip install winrt-runtime winrt-Windows.Media.Control)",
+            )
+            return
+
+    # ---------- Appearance settings ----------
+    theme_name = settings.get("theme", "dark")
+    if theme_name not in THEMES:
+        theme_name = "dark"
+    THEME = THEMES[theme_name]
+
+    active_color_name = settings.get("active_color", "yellow")
+    if active_color_name not in COLORS:
+        active_color_name = "yellow"
+
+    font_family = settings.get("font", FONTS[0])
+    if font_family not in FONTS:
+        font_family = FONTS[0]
+
+    try:
+        font_size = max(12, min(34, int(settings.get("font_size", 17))))
+    except Exception:
+        font_size = 17
+
+    transparent = bool(settings.get("transparent", False))
+    autohide = bool(settings.get("autohide", True))
+    snap_enabled = bool(settings.get("snap", True))
+    SNAP_DISTANCE = 16       # pixels: how close to an edge before the window snaps to it
+
+    KEY = "#010203"          # color that becomes see-through in transparent mode
+    HIDE_DELAY = 1.2         # seconds before the controls hide after the mouse leaves
+
+    ui_queue = queue.Queue()   # actions requested from other threads (tray menu)
+    tray_icon = None
+    menu_open = False
+    _last_menu = None
+
+    def is_light():
+        return bool(THEME.get("light"))
+
+    def active_color():
+        name, dark, light = COLORS[active_color_name]
+        if dark is None:
+            return THEME["accent"]
+        return light if is_light() else dark
+
+    def mix(c1, c2, f):
+        """Blend two #rrggbb colors; f=0 gives c1, f=1 gives c2."""
+        a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+        b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+        return "#%02x%02x%02x" % tuple(int(round(a[i] + (b[i] - a[i]) * f)) for i in range(3))
+
+    def canvas_bg():
+        return KEY if transparent else THEME["bg"]
+
+    def outline_color():
+        return "#ffffff" if is_light() else "#000000"
+
+    def line_color(dist):
+        """dist 0 = current line, 1 and 2 = lines further away (they fade)."""
+        if dist == 0:
+            return active_color()
+        if transparent:
+            return mix(outline_color(), THEME["text"], 0.85 if dist == 1 else 0.6)
+        return mix(THEME["bg"], THEME["passive"], 1.0 if dist == 1 else 0.6)
+
+    # ---------- Windows media polling ----------
+    async def poll_loop():
+        try:
+            mgr = await MediaManager.request_async()
+        except Exception as e:
+            log("Windows media API unavailable: " + repr(e))
+            with lock:
+                state["message"] = "Windows Media API unavailable (check log)"
+            return
+        last_err = ""
+        while True:
+            try:
+                sess = mgr.get_current_session()
+                if sess is None:
+                    with lock:
+                        state["has_media"] = False
+                        state["playing"] = False
+                        if state["key"] is not None:
+                            state["key"] = None
+                            state["token"] += 1
+                            state["message"] = "Waiting for music..."
+                            state["lyrics_times"], state["lyrics_lines"] = [], []
+                            state["source"] = ""
+                            state["note"] = ""
+                else:
+                    props = await sess.try_get_media_properties_async()
+                    title, artist = props.title or "", props.artist or ""
+                    tl = sess.get_timeline_properties()
+                    pos = tl.position.total_seconds()
+                    dur = (tl.end_time - tl.start_time).total_seconds()
+                    playing = sess.get_playback_info().playback_status == PStatus.PLAYING
+                    if playing:
+                        try:
+                            lut = tl.last_updated_time
+                            if lut is not None and lut.year > 2000:
+                                elapsed = (datetime.now(timezone.utc) - lut).total_seconds()
+                                if 0.0 < elapsed < max(dur + 60.0, 3600.0):
+                                    pos += elapsed
+                        except Exception:
+                            pass
+                    pos = max(0.0, min(pos, dur + 5.0)) if dur > 0 else max(0.0, pos)
+                    key = (title, artist)
+                    changed = False
+                    with lock:
+                        state.update(title=title, artist=artist, duration=dur, position=pos,
+                                     pos_time=time.monotonic(), playing=playing, has_media=True)
+                        if key != state["key"]:
+                            state["key"] = key
+                            changed = True
+                    if changed and title:
+                        new_song(title, artist, dur)
+            except Exception as e:
+                if repr(e) != last_err:
+                    last_err = repr(e)
+                    log("poll error: " + last_err)
+            await asyncio.sleep(0.5)
+
+    threading.Thread(target=lambda: asyncio.run(poll_loop()), daemon=True).start()
+
+    # ---------- Window ----------
+    root = tk.Tk()
+    root.title("Lyrics Overlay")
+    root.overrideredirect(True)
     root.attributes("-topmost", True)
-    root.lift()
+    root.attributes("-alpha", settings.get("opacity", 93) / 100)
+    root.configure(bg=canvas_bg())
 
-
-# ---------- Widgets ----------
-canvas = tk.Canvas(root, highlightthickness=0, bd=0, bg=canvas_bg())
-
-top_bar = reg(tk.Frame(root), "top")
-close_btn = reg(tk.Button(top_bar, text="✕", command=close_app, bd=0, font=("Segoe UI", 10), padx=6), "close")
-close_btn.pack(side="right", padx=(0, 4))
-hide_btn = reg(tk.Button(top_bar, text="−", command=hide_window, bd=0,
-                         font=("Segoe UI", 11, "bold"), padx=6), "top_button")
-hide_btn.pack(side="right", padx=(0, 2))
-settings_btn = reg(tk.Button(top_bar, text="⚙", bd=0, font=("Segoe UI", 10), padx=6), "top_button")
-settings_btn.pack(side="right", padx=(0, 2))
-title_label = reg(tk.Label(top_bar, text="♪ Lyrics Overlay", font=("Segoe UI", 10, "bold"), anchor="w"),
-                  "top_label")
-title_label.pack(side="left", fill="x", expand=True, padx=8, pady=5)
-
-panel = reg(tk.Frame(root), "panel")
-info_label = reg(tk.Label(panel, text="", font=("Segoe UI", 9), justify="center"), "panel_info")
-info_label.pack(fill="x", pady=(6, 2))
-
-search_bar = reg(tk.Frame(panel), "panel")
-search_bar.pack(fill="x", padx=10, pady=(0, 6))
-search_entry = reg(tk.Entry(search_bar, bd=0, font=("Segoe UI", 9)), "entry")
-search_entry.pack(side="left", fill="x", expand=True, ipady=3, padx=(0, 4))
-search_entry.bind("<Button-1>", lambda e: search_entry.focus_force())
-
-
-def make_button(txt, cmd, parent):
-    return reg(tk.Button(parent, text=txt, command=cmd, bd=0, font=("Segoe UI", 9), padx=6), "button")
-
-
-def manual_search():
-    q = search_entry.get().strip()
-    if not q:
-        return
-    with lock:
-        t, a, d = state["title"], state["artist"], state["duration"]
-    new_song(t, a, d, manual=q)
-
-
-def auto_search():
-    search_entry.delete(0, "end")
-    with lock:
-        t, a, d = state["title"], state["artist"], state["duration"]
-    if t:
-        new_song(t, a, d, force=True)   # skip the saved result and search again
-
-
-def set_offset(value=None, delta=0.0):
-    with lock:
-        state["offset"] = value if value is not None else state["offset"] + delta
-        t, a, off = state["title"], state["artist"], state["offset"]
-    remember_offset(t, a, off)
-
-
-make_button("Search", manual_search, search_bar).pack(side="left", padx=1)
-make_button("Auto", auto_search, search_bar).pack(side="left", padx=1)
-make_button("Next ▸", next_result, search_bar).pack(side="left", padx=1)
-search_entry.bind("<Return>", lambda e: manual_search())
-
-control_bar = reg(tk.Frame(panel), "panel")
-control_bar.pack(fill="x", padx=(10, 24), pady=(0, 8))
-make_button("−5s", lambda: set_offset(delta=-5), control_bar).pack(side="left", padx=1)
-make_button("−0.5s", lambda: set_offset(delta=-0.5), control_bar).pack(side="left", padx=1)
-make_button("Reset", lambda: set_offset(value=0.0), control_bar).pack(side="left", padx=1)
-make_button("+0.5s", lambda: set_offset(delta=0.5), control_bar).pack(side="left", padx=1)
-make_button("+5s", lambda: set_offset(delta=5), control_bar).pack(side="left", padx=1)
-
-opacity_scale = reg(tk.Scale(
-    control_bar, from_=30, to=100, orient="horizontal", showvalue=False, length=90,
-    highlightthickness=0, bd=0,
-    command=lambda v: root.attributes("-alpha", int(float(v)) / 100),
-), "scale")
-opacity_scale.set(settings.get("opacity", 93))
-opacity_scale.pack(side="right")
-reg(tk.Label(control_bar, text="Opacity", font=("Segoe UI", 9)), "panel_info").pack(side="right", padx=(10, 2))
-
-# resize grip (bottom-right corner, visible together with the controls)
-grip = tk.Label(root, text="◢", font=("Segoe UI", 9))
-for _cur in ("size_nw_se", "bottom_right_corner"):   # name differs between Windows and other systems
     try:
-        grip.configure(cursor=_cur)
-        break
-    except tk.TclError:
-        pass
-_rs = {"x": 0, "y": 0, "w": 0, "h": 0}
+        WINDOW_W = max(300, int(settings.get("width", 480)))
+        WINDOW_H = max(220, int(settings.get("height", 340)))
+    except Exception:
+        WINDOW_W, WINDOW_H = 480, 340
 
+    def virtual_screen():
+        try:
+            u = ctypes.windll.user32
+            return u.GetSystemMetrics(76), u.GetSystemMetrics(77), u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+        except Exception:
+            return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
 
-def grip_start(e):
-    _rs.update(x=e.x_root, y=e.y_root, w=root.winfo_width(), h=root.winfo_height())
+    _vx, _vy, _vw, _vh = virtual_screen()
+    _x = settings.get("x", _vx + _vw - WINDOW_W - 20)
+    _y = settings.get("y", _vy + 60)
+    try:
+        _x = int(min(max(_x, _vx), _vx + _vw - 120))   # keep the window reachable
+        _y = int(min(max(_y, _vy), _vy + _vh - 80))
+    except Exception:
+        _x, _y = _vx + 60, _vy + 60
+    root.geometry("%dx%d+%d+%d" % (WINDOW_W, WINDOW_H, _x, _y))
 
+    f_active = tkfont.Font(root=root, family=font_family, size=font_size, weight="bold")
+    f_passive = tkfont.Font(root=root, family=font_family, size=max(9, round(font_size * 0.65)))
+    f_small = tkfont.Font(root=root, family=font_family, size=9)
 
-def grip_move(e):
-    nw = max(300, _rs["w"] + e.x_root - _rs["x"])
-    nh = max(220, _rs["h"] + e.y_root - _rs["y"])
-    root.geometry("%dx%d" % (nw, nh))
+    registry = []
 
+    def reg(widget, role):
+        registry.append((widget, role))
+        return widget
 
-grip.bind("<ButtonPress-1>", grip_start)
-grip.bind("<B1-Motion>", grip_move)
+    def apply_transparency():
+        try:
+            root.attributes("-transparentcolor", KEY if transparent else "")
+        except tk.TclError:
+            pass   # not supported on this platform
 
+    def apply_theme():
+        th = THEME
+        root.configure(bg=canvas_bg())
+        canvas.configure(bg=canvas_bg())
+        for w, role in registry:
+            try:
+                if role in ("top", "panel"):
+                    w.configure(bg=th["top"])
+                elif role == "top_label":
+                    w.configure(bg=th["top"], fg=th["text"])
+                elif role == "top_button":
+                    w.configure(bg=th["top"], fg=th["text"], activebackground=th["button_active"],
+                                activeforeground=th["text"])
+                elif role == "close":
+                    w.configure(bg=th["top"], fg=th["text"], activebackground="#c0392b",
+                                activeforeground="white")
+                elif role == "button":
+                    w.configure(bg=th["button"], fg=th["text"], activebackground=th["button_active"],
+                                activeforeground=th["text"])
+                elif role == "entry":
+                    w.configure(bg=th["entry"], fg=th["text"], insertbackground=th["text"])
+                elif role == "panel_info":
+                    w.configure(bg=th["top"], fg=th["info"])
+                elif role == "scale":
+                    w.configure(bg=th["top"], fg=th["text"], troughcolor=th["button"])
+            except tk.TclError:
+                pass
+        apply_transparency()
+        request_redraw()
 
-# ---------- Lyrics canvas ----------
-_draw = {"sig": None, "rects": [], "gap": 8}
+    _drag = {"x": 0, "y": 0, "px": 0, "py": 0}
 
+    def drag_start(e):
+        _drag["x"] = e.x_root - root.winfo_x()
+        _drag["y"] = e.y_root - root.winfo_y()
+        _drag["px"], _drag["py"] = e.x_root, e.y_root
 
-def request_redraw():
-    _draw["sig"] = None
+    def work_area():
+        """Primary screen area without the taskbar, as (left, top, right, bottom), or None."""
+        try:
+            import ctypes.wintypes
+            r = ctypes.wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(r), 0):   # SPI_GETWORKAREA
+                return r.left, r.top, r.right, r.bottom
+        except Exception:
+            pass
+        return None
 
+    def snap_axis(pos, size, lows, highs):
+        """Snap the window start (pos) so its start touches a low edge or its end touches a high edge."""
+        best, best_d = pos, SNAP_DISTANCE + 1
+        for edge in lows:
+            if abs(pos - edge) < best_d:
+                best, best_d = edge, abs(pos - edge)
+        for edge in highs:
+            if abs(pos + size - edge) < best_d:
+                best, best_d = edge - size, abs(pos + size - edge)
+        return best
 
-def render(items, footer):
-    """items: five strings (two before, the current line, two after)."""
-    canvas.delete("all")
-    W, H = canvas.winfo_width(), canvas.winfo_height()
-    if W < 60 or H < 40:
-        return
-    wrap = max(100, W - 28)
-    cx = W / 2.0
-    heights = []
-    for k, txt in enumerate(items):
-        if not txt:
-            heights.append(0)
-            continue
-        tid = canvas.create_text(cx, 0, text=txt, font=f_active if k == 2 else f_passive,
-                                 width=wrap, justify="center", anchor="n")
-        bb = canvas.bbox(tid)
-        heights.append((bb[3] - bb[1]) if bb else 0)
-        canvas.delete(tid)
-    gap = max(6, int(font_size * 0.5))
-    _draw["gap"] = gap
-    ha = heights[2] or int(font_size * 1.8)
-    ys = [None] * 5
-    ys[2] = H / 2.0 - ha / 2.0
-    y = ys[2]
-    for k in (1, 0):
-        if heights[k]:
-            y -= gap + heights[k]
-            ys[k] = y
-    y = ys[2] + ha
-    for k in (3, 4):
-        if heights[k]:
-            y += gap
-            ys[k] = y
-            y += heights[k]
+    def snap_position(x, y):
+        if not snap_enabled:
+            return x, y
+        w, h = root.winfo_width(), root.winfo_height()
+        vx, vy, vw, vh = virtual_screen()
+        xl, xh = [vx], [vx + vw]
+        yl, yh = [vy], [vy + vh]
+        wa = work_area()
+        if wa:
+            xl.append(wa[0]); xh.append(wa[2]); yl.append(wa[1]); yh.append(wa[3])
+        return snap_axis(x, w, xl, xh), snap_axis(y, h, yl, yh)
 
-    rects = []
-    oc = outline_color()
-    offsets = [(-1, -1), (1, -1), (-1, 1), (1, 1), (0, 2), (-2, 0), (2, 0)] if transparent else []
-    for k, txt in enumerate(items):
-        if not txt or ys[k] is None:
-            continue
-        font = f_active if k == 2 else f_passive
-        for dx, dy in offsets:
-            canvas.create_text(cx + dx, ys[k] + dy, text=txt, font=font, fill=oc, width=wrap,
+    def drag_move(e):
+        x, y = snap_position(e.x_root - _drag["x"], e.y_root - _drag["y"])
+        root.geometry("+%d+%d" % (x, y))
+
+    def was_click(e):
+        return abs(e.x_root - _drag["px"]) <= 4 and abs(e.y_root - _drag["py"]) <= 4
+
+    def persist():
+        try:
+            with settings_lock:
+                settings["x"] = root.winfo_x()
+                settings["y"] = root.winfo_y()
+                settings["width"] = root.winfo_width()
+                settings["height"] = root.winfo_height()
+                settings["opacity"] = opacity_scale.get()
+                settings["theme"] = theme_name
+                settings["active_color"] = active_color_name
+                settings["font"] = font_family
+                settings["font_size"] = font_size
+                settings["transparent"] = transparent
+                settings["autohide"] = autohide
+                settings["snap"] = snap_enabled
+                _save_settings_locked(settings)
+        except Exception:
+            pass
+
+    def close_app():
+        nonlocal _last_menu
+        persist()
+        if _last_menu is not None:
+            try:
+                _last_menu.destroy()
+            except tk.TclError:
+                pass
+            _last_menu = None
+        if tray_icon:
+            try:
+                tray_icon.stop()
+            except Exception:
+                pass
+        if mutex_handle not in (None, True):
+            try:
+                ctypes.windll.kernel32.CloseHandle(mutex_handle)
+            except Exception:
+                pass
+        root.destroy()
+
+    def hide_window():
+        root.withdraw()
+
+    def show_window():
+        root.deiconify()
+        root.attributes("-topmost", True)
+        root.lift()
+
+    # ---------- Widgets ----------
+    canvas = tk.Canvas(root, highlightthickness=0, bd=0, bg=canvas_bg())
+
+    top_bar = reg(tk.Frame(root), "top")
+    close_btn = reg(tk.Button(top_bar, text="✕", command=close_app, bd=0, font=("Segoe UI", 10), padx=6), "close")
+    close_btn.pack(side="right", padx=(0, 4))
+    hide_btn = reg(tk.Button(top_bar, text="−", command=hide_window, bd=0,
+                             font=("Segoe UI", 11, "bold"), padx=6), "top_button")
+    hide_btn.pack(side="right", padx=(0, 2))
+    settings_btn = reg(tk.Button(top_bar, text="⚙", bd=0, font=("Segoe UI", 10), padx=6), "top_button")
+    settings_btn.pack(side="right", padx=(0, 2))
+    title_label = reg(tk.Label(top_bar, text="♪ Lyrics Overlay", font=("Segoe UI", 10, "bold"), anchor="w"),
+                      "top_label")
+    title_label.pack(side="left", fill="x", expand=True, padx=8, pady=5)
+
+    panel = reg(tk.Frame(root), "panel")
+    info_label = reg(tk.Label(panel, text="", font=("Segoe UI", 9), justify="center"), "panel_info")
+    info_label.pack(fill="x", pady=(6, 2))
+
+    search_bar = reg(tk.Frame(panel), "panel")
+    search_bar.pack(fill="x", padx=10, pady=(0, 6))
+    search_entry = reg(tk.Entry(search_bar, bd=0, font=("Segoe UI", 9)), "entry")
+    search_entry.pack(side="left", fill="x", expand=True, ipady=3, padx=(0, 4))
+    search_entry.bind("<Button-1>", lambda e: search_entry.focus_force())
+
+    def make_button(txt, cmd, parent):
+        return reg(tk.Button(parent, text=txt, command=cmd, bd=0, font=("Segoe UI", 9), padx=6), "button")
+
+    def manual_search():
+        q = search_entry.get().strip()
+        if not q:
+            return
+        with lock:
+            t, a, d = state["title"], state["artist"], state["duration"]
+        new_song(t, a, d, manual=q)
+
+    def auto_search():
+        search_entry.delete(0, "end")
+        with lock:
+            t, a, d = state["title"], state["artist"], state["duration"]
+        if t:
+            new_song(t, a, d, force=True)   # skip the saved result and search again
+
+    def set_offset(value=None, delta=0.0):
+        with lock:
+            state["offset"] = value if value is not None else state["offset"] + delta
+            t, a, off = state["title"], state["artist"], state["offset"]
+        remember_offset(t, a, off)
+
+    make_button("Search", manual_search, search_bar).pack(side="left", padx=1)
+    make_button("Auto", auto_search, search_bar).pack(side="left", padx=1)
+    make_button("Next ▸", next_result, search_bar).pack(side="left", padx=1)
+    search_entry.bind("<Return>", lambda e: manual_search())
+
+    control_bar = reg(tk.Frame(panel), "panel")
+    control_bar.pack(fill="x", padx=(10, 24), pady=(0, 8))
+    make_button("−5s", lambda: set_offset(delta=-5), control_bar).pack(side="left", padx=1)
+    make_button("−0.5s", lambda: set_offset(delta=-0.5), control_bar).pack(side="left", padx=1)
+    make_button("Reset", lambda: set_offset(value=0.0), control_bar).pack(side="left", padx=1)
+    make_button("+0.5s", lambda: set_offset(delta=0.5), control_bar).pack(side="left", padx=1)
+    make_button("+5s", lambda: set_offset(delta=5), control_bar).pack(side="left", padx=1)
+
+    opacity_scale = reg(tk.Scale(
+        control_bar, from_=30, to=100, orient="horizontal", showvalue=False, length=90,
+        highlightthickness=0, bd=0,
+        command=lambda v: root.attributes("-alpha", int(float(v)) / 100),
+    ), "scale")
+    opacity_scale.set(settings.get("opacity", 93))
+    opacity_scale.pack(side="right")
+    opacity_scale.bind("<ButtonRelease-1>", lambda e: persist())
+    reg(tk.Label(control_bar, text="Opacity", font=("Segoe UI", 9)), "panel_info").pack(side="right", padx=(10, 2))
+
+    # resize grip (bottom-right corner, visible together with the controls)
+    grip = tk.Label(root, text="◢", font=("Segoe UI", 9))
+    for _cur in ("size_nw_se", "bottom_right_corner"):   # name differs between Windows and other systems
+        try:
+            grip.configure(cursor=_cur)
+            break
+        except tk.TclError:
+            pass
+    _rs = {"x": 0, "y": 0, "w": 0, "h": 0}
+
+    def grip_start(e):
+        _rs.update(x=e.x_root, y=e.y_root, w=root.winfo_width(), h=root.winfo_height())
+
+    def grip_move(e):
+        nw = max(300, _rs["w"] + e.x_root - _rs["x"])
+        nh = max(220, _rs["h"] + e.y_root - _rs["y"])
+        root.geometry("%dx%d" % (nw, nh))
+
+    grip.bind("<ButtonPress-1>", grip_start)
+    grip.bind("<B1-Motion>", grip_move)
+    grip.bind("<ButtonRelease-1>", lambda e: persist())
+
+    # ---------- Lyrics canvas ----------
+    _draw = {"sig": None, "rects": [], "gap": 8}
+
+    def request_redraw():
+        _draw["sig"] = None
+
+    def render(items, footer, bottom_pad=0):
+        """items: five strings (two before, the current line, two after)."""
+        canvas.delete("all")
+        W, H = canvas.winfo_width(), canvas.winfo_height()
+        if W < 60 or H < 40:
+            return
+        wrap = max(100, W - 28)
+        cx = W / 2.0
+        heights = []
+        for k, txt in enumerate(items):
+            if not txt:
+                heights.append(0)
+                continue
+            tid = canvas.create_text(cx, 0, text=txt, font=f_active if k == 2 else f_passive,
+                                     width=wrap, justify="center", anchor="n")
+            bb = canvas.bbox(tid)
+            heights.append((bb[3] - bb[1]) if bb else 0)
+            canvas.delete(tid)
+        gap = max(6, int(font_size * 0.5))
+        _draw["gap"] = gap
+        ha = heights[2] or int(font_size * 1.8)
+        ys = [None] * 5
+        ys[2] = H / 2.0 - ha / 2.0
+        y = ys[2]
+        for k in (1, 0):
+            if heights[k]:
+                y -= gap + heights[k]
+                ys[k] = y
+        y = ys[2] + ha
+        for k in (3, 4):
+            if heights[k]:
+                y += gap
+                ys[k] = y
+                y += heights[k]
+
+        rects = []
+        oc = outline_color()
+        offsets = [(-1, -1), (1, -1), (-1, 1), (1, 1), (0, 2), (-2, 0), (2, 0)] if transparent else []
+        for k, txt in enumerate(items):
+            if not txt or ys[k] is None:
+                continue
+            font = f_active if k == 2 else f_passive
+            for dx, dy in offsets:
+                canvas.create_text(cx + dx, ys[k] + dy, text=txt, font=font, fill=oc, width=wrap,
+                                   justify="center", anchor="n")
+            canvas.create_text(cx, ys[k], text=txt, font=font, fill=line_color(abs(k - 2)), width=wrap,
                                justify="center", anchor="n")
-        canvas.create_text(cx, ys[k], text=txt, font=font, fill=line_color(abs(k - 2)), width=wrap,
-                           justify="center", anchor="n")
-        rects.append((ys[k], ys[k] + heights[k], k))
-    _draw["rects"] = rects
+            rects.append((ys[k], ys[k] + heights[k], k))
+        _draw["rects"] = rects
 
-    if footer:
-        fy = H - 6
-        for dx, dy in offsets:
-            canvas.create_text(cx + dx, fy + dy, text=footer, font=f_small, fill=oc, anchor="s")
-        canvas.create_text(cx, fy, text=footer, font=f_small,
-                           fill=THEME["info"] if not transparent else THEME["text"], anchor="s")
+        if footer:
+            fy = H - bottom_pad - 6
+            for dx, dy in offsets:
+                canvas.create_text(cx + dx, fy + dy, text=footer, font=f_small, fill=oc, anchor="s")
+            canvas.create_text(cx, fy, text=footer, font=f_small,
+                               fill=THEME["info"] if not transparent else THEME["text"], anchor="s")
 
+    def line_at(y):
+        best, best_d = None, 10 ** 9
+        for y0, y1, k in _draw["rects"]:
+            d = 0 if y0 <= y <= y1 else min(abs(y - y0), abs(y - y1))
+            if d < best_d:
+                best, best_d = k, d
+        return best if best_d <= _draw["gap"] * 2 else None
 
-def line_at(y):
-    best, best_d = None, 10 ** 9
-    for y0, y1, k in _draw["rects"]:
-        d = 0 if y0 <= y <= y1 else min(abs(y - y0), abs(y - y1))
-        if d < best_d:
-            best, best_d = k, d
-    return best if best_d <= _draw["gap"] * 2 else None
+    def on_line_click(k):
+        with lock:
+            times = state["lyrics_times"]
+            if not times:
+                return
+            now = song_clock(state)
+            idx = clamped_index(times, now + state["offset"], state["scroll_offset"])
+            j = idx + k - 2
+            if not (0 <= j < len(times)):
+                return
+            state["offset"] = times[j] + 0.3 - now
+            state["scroll_offset"] = 0
+            t, a, off = state["title"], state["artist"], state["offset"]
+        remember_offset(t, a, off)
 
+    def canvas_release(e):
+        if not was_click(e):
+            persist()
+            return   # it was a drag, not a click
+        k = line_at(e.y)
+        if k is not None:
+            on_line_click(k)
 
-def on_line_click(k):
-    with lock:
-        times = state["lyrics_times"]
-        if not times:
-            return
-        now = song_clock(state)
-        idx = bisect_right(times, now + state["offset"]) - 1 + state["scroll_offset"]
-        j = idx + k - 2
-        if not (0 <= j < len(times)):
-            return
-        state["offset"] = times[j] + 0.3 - now
-        state["scroll_offset"] = 0
-        t, a, off = state["title"], state["artist"], state["offset"]
-    remember_offset(t, a, off)
+    def on_mousewheel(e):
+        step = -1 if e.delta > 0 else 1
+        with lock:
+            times = state["lyrics_times"]
+            if not times:
+                return
+            lt = song_clock(state) + state["offset"]
+            base = bisect_right(times, lt) - 1
+            cur = max(-1, min(base + state["scroll_offset"], len(times) - 1))
+            target = cur + step
+            if target < 0 or target >= len(times):
+                return
+            state["scroll_offset"] = target - base
+            state["scroll_time"] = time.monotonic()
 
+    root.bind("<MouseWheel>", on_mousewheel)
+    canvas.bind("<ButtonPress-1>", drag_start)
+    canvas.bind("<B1-Motion>", drag_move)
+    canvas.bind("<ButtonRelease-1>", canvas_release)
+    for w in (top_bar, title_label, panel, info_label):
+        w.bind("<ButtonPress-1>", drag_start)
+        w.bind("<B1-Motion>", drag_move)
+        w.bind("<ButtonRelease-1>", lambda e: persist())
 
-def canvas_release(e):
-    if not was_click(e):
-        return   # it was a drag, not a click
-    k = line_at(e.y)
-    if k is not None:
-        on_line_click(k)
-
-
-def on_mousewheel(e):
-    step = -1 if e.delta > 0 else 1
-    with lock:
-        times = state["lyrics_times"]
-        if not times:
-            return
-        lt = song_clock(state) + state["offset"]
-        target = bisect_right(times, lt) - 1 + state["scroll_offset"] + step
-        if target < 0 or target >= len(times):
-            return
-        state["scroll_offset"] += step
-        state["scroll_time"] = time.monotonic()
-
-
-root.bind("<MouseWheel>", on_mousewheel)
-canvas.bind("<ButtonPress-1>", drag_start)
-canvas.bind("<B1-Motion>", drag_move)
-canvas.bind("<ButtonRelease-1>", canvas_release)
-for w in (top_bar, title_label, panel, info_label):
-    w.bind("<ButtonPress-1>", drag_start)
-    w.bind("<B1-Motion>", drag_move)
-
-
-# ---------- Settings menu ----------
-def change_theme(new_theme):
-    global theme_name, THEME
-    theme_name = new_theme
-    THEME = THEMES[new_theme]
-    apply_theme()
-    persist()
-
-
-def change_color(new_color):
-    global active_color_name
-    active_color_name = new_color
-    request_redraw()
-    persist()
-
-
-def change_font(name):
-    global font_family
-    font_family = name
-    for f in (f_active, f_passive, f_small):
-        f.configure(family=name)
-    request_redraw()
-    persist()
-
-
-def change_size(size):
-    global font_size
-    font_size = max(12, min(34, size))
-    f_active.configure(size=font_size)
-    f_passive.configure(size=max(9, round(font_size * 0.65)))
-    request_redraw()
-    persist()
-
-
-def toggle_transparent():
-    global transparent
-    transparent = not transparent
-    apply_theme()
-    persist()
-
-
-def toggle_autohide():
-    global autohide
-    autohide = not autohide
-    ctl["visible"] = None   # force relayout
-    persist()
-
-
-def toggle_snap():
-    global snap_enabled
-    snap_enabled = not snap_enabled
-    persist()
-
-
-def open_log():
-    try:
-        if not os.path.exists(LOG_FILE):
-            log("log started")
-        os.startfile(LOG_FILE)
-    except Exception:
-        messagebox.showinfo("Log file", LOG_FILE)
-
-
-def open_settings_menu(x=None, y=None):
-    global menu_open
-    th = THEME
-    opts = dict(tearoff=0, bg=th["top"], fg=th["text"], activebackground=th["button_active"],
-                activeforeground=th["text"], font=("Segoe UI", 9))
-    menu = tk.Menu(root, **opts)
-
-    def mark(on):
-        return ("●  " if on else "     ")
-
-    m_theme = tk.Menu(menu, **opts)
-    for t in THEMES:
-        m_theme.add_command(label=mark(t == theme_name) + THEMES[t].get("label", t.capitalize()),
-                            command=lambda t=t: change_theme(t))
-    menu.add_cascade(label="Theme", menu=m_theme)
-
-    m_col = tk.Menu(menu, **opts)
-    for c_name, c_info in COLORS.items():
-        m_col.add_command(label=mark(c_name == active_color_name) + c_info[0],
-                          command=lambda c=c_name: change_color(c))
-    menu.add_cascade(label="Active line color", menu=m_col)
-
-    m_font = tk.Menu(menu, **opts)
-    for fname in FONTS:
-        m_font.add_command(label=mark(fname == font_family) + fname, command=lambda f=fname: change_font(f))
-    menu.add_cascade(label="Font", menu=m_font)
-
-    m_size = tk.Menu(menu, **opts)
-    for label, sz in SIZES:
-        m_size.add_command(label=mark(font_size == sz) + label, command=lambda sz=sz: change_size(sz))
-    menu.add_cascade(label="Text size", menu=m_size)
-
-    menu.add_separator()
-    menu.add_command(label=mark(transparent) + "Transparent background", command=toggle_transparent)
-    menu.add_command(label=mark(autohide) + "Auto-hide controls", command=toggle_autohide)
-    menu.add_command(label=mark(snap_enabled) + "Snap to screen edges", command=toggle_snap)
-    menu.add_separator()
-    menu.add_command(label="Next lyrics result", command=next_result)
-    menu.add_command(label="Clear saved lyrics", command=cache_clear)
-    menu.add_command(label="Open log file", command=open_log)
-
-    if x is None:
-        x = settings_btn.winfo_rootx()
-        y = settings_btn.winfo_rooty() + settings_btn.winfo_height()
-    menu_open = True
-    try:
-        menu.tk_popup(x, y)
-    finally:
-        menu.grab_release()
-        menu_open = False
-
-
-settings_btn.configure(command=open_settings_menu)
-canvas.bind("<Button-3>", lambda e: open_settings_menu(e.x_root, e.y_root))
-apply_theme()
-
-
-# ---------- Show / hide the controls ----------
-ctl = {"visible": None, "last_inside": 0.0}
-
-
-def layout():
-    show = ctl["visible"]
-    top_h = top_bar.winfo_reqheight()
-    panel_h = panel.winfo_reqheight()
-    if show:
-        top_bar.place(x=0, y=0, relwidth=1)
-        panel.place(x=0, rely=1.0, anchor="sw", relwidth=1)
-        grip.configure(bg=THEME["top"], fg=THEME["info"])
-        grip.place(relx=1.0, rely=1.0, anchor="se")
-        if autohide:
-            canvas.place(x=0, y=0, relwidth=1, relheight=1)      # controls float over the lyrics
-        else:
-            canvas.place(x=0, y=top_h, relwidth=1, relheight=1, height=-(top_h + panel_h))
-        top_bar.lift()
-        panel.lift()
-        grip.lift()
-    else:
-        for w in (top_bar, panel, grip):
-            w.place_forget()
-        canvas.place(x=0, y=0, relwidth=1, relheight=1)
-    request_redraw()
-
-
-def pointer_inside():
-    try:
-        px, py = root.winfo_pointerxy()
-        x0, y0 = root.winfo_rootx(), root.winfo_rooty()
-        return x0 <= px < x0 + root.winfo_width() and y0 <= py < y0 + root.winfo_height()
-    except tk.TclError:
-        return False
-
-
-def entry_has_focus():
-    try:
-        return root.focus_get() is search_entry
-    except Exception:
-        return False
-
-
-def update_controls():
-    now = time.monotonic()
-    if pointer_inside() or menu_open or entry_has_focus():
-        ctl["last_inside"] = now
-    want = (not autohide) or (now - ctl["last_inside"] < HIDE_DELAY)
-    if want != ctl["visible"]:
-        ctl["visible"] = want
-        layout()
-
-
-# ---------- System tray ----------
-def create_tray():
-    """Tray menu actions only queue work; the Tk thread executes it."""
-    global tray_icon
-    if pystray is None:
-        return False
-    try:
+    # ---------- System tray helpers ----------
+    def _build_tray_image():
         img = Image.new("RGB", (64, 64), THEME["bg"])
         d = ImageDraw.Draw(img)
         col = active_color()
         d.ellipse((16, 40, 32, 56), fill=col)
         d.line((32, 48, 32, 16), fill=col, width=4)
         d.line((32, 16, 48, 20), fill=col, width=4)
-        menu = pystray.Menu(
-            pystray.MenuItem("Show", lambda icon, item: ui_queue.put(show_window), default=True),
-            pystray.MenuItem("Hide", lambda icon, item: ui_queue.put(hide_window)),
-            pystray.MenuItem("Exit", lambda icon, item: ui_queue.put(close_app)),
-        )
-        tray_icon = pystray.Icon("LyricsOverlay", img, "Lyrics Overlay", menu)
-        threading.Thread(target=tray_icon.run, daemon=True).start()
-        return True
-    except Exception as e:
-        log("tray failed: " + repr(e))
-        tray_icon = None
-        return False
+        return img
 
+    def update_tray_icon():
+        if tray_icon is not None:
+            try:
+                tray_icon.icon = _build_tray_image()
+            except Exception:
+                pass
 
-if not create_tray():
-    hide_btn.pack_forget()   # without a tray icon, hiding would lose the window
+    # ---------- Settings menu ----------
+    def change_theme(new_theme):
+        nonlocal theme_name, THEME
+        theme_name = new_theme
+        THEME = THEMES[new_theme]
+        apply_theme()
+        update_tray_icon()
+        persist()
 
+    def change_color(new_color):
+        nonlocal active_color_name
+        active_color_name = new_color
+        request_redraw()
+        update_tray_icon()
+        persist()
 
-# ---------- Refresh loop ----------
-def set_text(lb, txt):
-    if lb.cget("text") != txt:
-        lb.config(text=txt)
+    def change_font(name):
+        nonlocal font_family
+        font_family = name
+        for f in (f_active, f_passive, f_small):
+            f.configure(family=name)
+        request_redraw()
+        persist()
 
+    def change_size(size):
+        nonlocal font_size
+        font_size = max(12, min(34, size))
+        f_active.configure(size=font_size)
+        f_passive.configure(size=max(9, round(font_size * 0.65)))
+        request_redraw()
+        persist()
 
-def refresh():
-    while True:
+    def toggle_transparent():
+        nonlocal transparent
+        transparent = not transparent
+        apply_theme()
+        persist()
+
+    def toggle_autohide():
+        nonlocal autohide
+        autohide = not autohide
+        ctl["visible"] = None   # force relayout
+        persist()
+
+    def toggle_snap():
+        nonlocal snap_enabled
+        snap_enabled = not snap_enabled
+        persist()
+
+    def open_log():
         try:
-            fn = ui_queue.get_nowait()
-        except queue.Empty:
-            break
+            if not os.path.exists(LOG_FILE):
+                log("log started")
+            os.startfile(LOG_FILE)
+        except Exception:
+            messagebox.showinfo("Log file", LOG_FILE)
+
+    def open_settings_menu(x=None, y=None):
+        nonlocal menu_open, _last_menu
+        if _last_menu is not None:
+            try:
+                _last_menu.destroy()
+            except tk.TclError:
+                pass
+            _last_menu = None
+
+        th = THEME
+        opts = dict(tearoff=0, bg=th["top"], fg=th["text"], activebackground=th["button_active"],
+                    activeforeground=th["text"], font=("Segoe UI", 9))
+        menu = tk.Menu(root, **opts)
+        _last_menu = menu
+
+        def mark(on):
+            return ("●  " if on else "     ")
+
+        m_theme = tk.Menu(menu, **opts)
+        for t in THEMES:
+            m_theme.add_command(label=mark(t == theme_name) + THEMES[t].get("label", t.capitalize()),
+                                command=lambda t=t: change_theme(t))
+        menu.add_cascade(label="Theme", menu=m_theme)
+
+        m_col = tk.Menu(menu, **opts)
+        for c_name, c_info in COLORS.items():
+            m_col.add_command(label=mark(c_name == active_color_name) + c_info[0],
+                              command=lambda c=c_name: change_color(c))
+        menu.add_cascade(label="Active line color", menu=m_col)
+
+        m_font = tk.Menu(menu, **opts)
+        for fname in FONTS:
+            m_font.add_command(label=mark(fname == font_family) + fname, command=lambda f=fname: change_font(f))
+        menu.add_cascade(label="Font", menu=m_font)
+
+        m_size = tk.Menu(menu, **opts)
+        for label, sz in SIZES:
+            m_size.add_command(label=mark(font_size == sz) + label, command=lambda sz=sz: change_size(sz))
+        menu.add_cascade(label="Text size", menu=m_size)
+
+        menu.add_separator()
+        menu.add_command(label=mark(transparent) + "Transparent background", command=toggle_transparent)
+        menu.add_command(label=mark(autohide) + "Auto-hide controls", command=toggle_autohide)
+        menu.add_command(label=mark(snap_enabled) + "Snap to screen edges", command=toggle_snap)
+        menu.add_separator()
+        menu.add_command(label="Next lyrics result", command=next_result)
+        menu.add_command(label="Clear saved lyrics", command=cache_clear)
+        menu.add_command(label="Open log file", command=open_log)
+
+        if x is None:
+            x = settings_btn.winfo_rootx()
+            y = settings_btn.winfo_rooty() + settings_btn.winfo_height()
+        menu_open = True
         try:
-            fn()
-        except Exception as e:
-            log("ui action failed: " + repr(e))
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+            menu_open = False
 
-    update_controls()
+    settings_btn.configure(command=open_settings_menu)
+    canvas.bind("<Button-3>", lambda e: open_settings_menu(e.x_root, e.y_root))
+    apply_theme()
 
-    with lock:
-        s = dict(state)
-    times, lines, scroll = s["lyrics_times"], s["lyrics_lines"], s["scroll_offset"]
+    # ---------- Show / hide the controls ----------
+    ctl = {"visible": None, "last_inside": 0.0, "chrome": (0, 0)}
 
-    if scroll and time.monotonic() - s["scroll_time"] > SCROLL_RETURN_SECONDS:
-        with lock:
-            state["scroll_offset"] = 0
-        scroll = 0
-
-    now = song_clock(s)
-    lt = now + s["offset"]
-
-    if ctl["visible"]:
-        if s["has_media"] and s["title"]:
-            name = s["title"] if len(s["title"]) < 48 else s["title"][:45] + "..."
-            set_text(title_label, "♪ " + name)
-        else:
-            set_text(title_label, "♪ Lyrics Overlay")
-        if s["has_media"]:
-            info = "Song: " + fmt_time(now) + " / " + fmt_time(s["duration"])
-            info += "\nLyrics: " + fmt_time(lt)
-            if s["rec_duration"]:
-                info += " / " + fmt_time(s["rec_duration"])
-            info += " (offset " + format(s["offset"], "+.1f") + " s)"
-            if times:
-                k = bisect_right(times, lt) - 1
-                if k >= 0:
-                    info += "  line start: " + fmt_time(times[k])
-            if s["source"]:
-                info += "\nSource: " + s["source"]
-            set_text(info_label, info)
-        else:
-            set_text(info_label, "")
-
-    if times:
-        base = bisect_right(times, lt) - 1
-        idx = max(-1, min(base + scroll, len(times) - 1))
-        items = []
-        for k in range(5):
-            j = idx + k - 2
-            if k == 2 and idx < 0:
-                items.append("♪")
-            elif 0 <= j < len(lines):
-                items.append(lines[j] or "♪")
+    def layout():
+        show = ctl["visible"]
+        top_h = top_bar.winfo_reqheight()
+        panel_h = panel.winfo_reqheight()
+        ctl["chrome"] = (top_h, panel_h)
+        if show:
+            top_bar.place(x=0, y=0, relwidth=1)
+            panel.place(x=0, rely=1.0, anchor="sw", relwidth=1)
+            grip.configure(bg=THEME["top"], fg=THEME["info"])
+            grip.place(relx=1.0, rely=1.0, anchor="se")
+            if autohide:
+                canvas.place(x=0, y=0, relwidth=1, relheight=1)      # controls float over the lyrics
             else:
-                items.append("")
-    else:
-        items = ["", "", s["message"], "", ""]
+                canvas.place(x=0, y=top_h, relwidth=1, relheight=1, height=-(top_h + panel_h))
+            top_bar.lift()
+            panel.lift()
+            grip.lift()
+        else:
+            for w in (top_bar, panel, grip):
+                w.place_forget()
+            canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        request_redraw()
 
-    footer = ""
-    if scroll:
-        footer = "browsing - click a line to sync"
-    elif times or s["note"]:
-        n_alts = len(s["alts"])
-        head = ("result %d/%d" % (s["alt_idx"] + 1, n_alts)) if n_alts > 1 else ""
-        footer = " - ".join(x for x in (head, s["note"]) if x)
-        footer = footer if len(footer) < 80 else footer[:77] + "..."
+    def pointer_inside():
+        try:
+            px, py = root.winfo_pointerxy()
+            x0, y0 = root.winfo_rootx(), root.winfo_rooty()
+            return x0 <= px < x0 + root.winfo_width() and y0 <= py < y0 + root.winfo_height()
+        except tk.TclError:
+            return False
 
-    sig = (tuple(items), footer, canvas.winfo_width(), canvas.winfo_height(), theme_name,
-           active_color_name, font_family, font_size, transparent)
-    if sig != _draw["sig"]:
-        render(items, footer)
-        _draw["sig"] = sig
-    root.after(100, refresh)
+    def entry_has_focus():
+        try:
+            return root.focus_get() is search_entry
+        except Exception:
+            return False
+
+    def update_controls():
+        now = time.monotonic()
+        if pointer_inside() or menu_open or entry_has_focus():
+            ctl["last_inside"] = now
+        want = (not autohide) or (now - ctl["last_inside"] < HIDE_DELAY)
+        if want != ctl["visible"]:
+            ctl["visible"] = want
+            layout()
+
+    # ---------- System tray ----------
+    def create_tray():
+        """Tray menu actions only queue work; the Tk thread executes it."""
+        nonlocal tray_icon
+        if pystray is None:
+            return False
+        try:
+            menu = pystray.Menu(
+                pystray.MenuItem("Show", lambda icon, item: ui_queue.put(show_window), default=True),
+                pystray.MenuItem("Hide", lambda icon, item: ui_queue.put(hide_window)),
+                pystray.MenuItem("Exit", lambda icon, item: ui_queue.put(close_app)),
+            )
+            tray_icon = pystray.Icon("LyricsOverlay", _build_tray_image(), "Lyrics Overlay", menu)
+            threading.Thread(target=tray_icon.run, daemon=True).start()
+            return True
+        except Exception as e:
+            log("tray failed: " + repr(e))
+            tray_icon = None
+            return False
+
+    if not create_tray():
+        hide_btn.pack_forget()   # without a tray icon, hiding would lose the window
+
+    # ---------- Refresh loop ----------
+    def set_text(lb, txt):
+        if lb.cget("text") != txt:
+            lb.config(text=txt)
+
+    def refresh():
+        while True:
+            try:
+                fn = ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                fn()
+            except Exception as e:
+                log("ui action failed: " + repr(e))
+
+        update_controls()
+
+        with lock:
+            s = dict(state)
+        times, lines, scroll = s["lyrics_times"], s["lyrics_lines"], s["scroll_offset"]
+
+        if scroll and time.monotonic() - s["scroll_time"] > SCROLL_RETURN_SECONDS:
+            with lock:
+                state["scroll_offset"] = 0
+            scroll = 0
+
+        now = song_clock(s)
+        lt = now + s["offset"]
+
+        if ctl["visible"]:
+            if s["has_media"] and s["title"]:
+                name = s["title"] if len(s["title"]) < 48 else s["title"][:45] + "..."
+                set_text(title_label, "♪ " + name)
+            else:
+                set_text(title_label, "♪ Lyrics Overlay")
+            if s["has_media"]:
+                info = "Song: " + fmt_time(now) + " / " + fmt_time(s["duration"])
+                info += "\nLyrics: " + fmt_time(lt)
+                if s["rec_duration"]:
+                    info += " / " + fmt_time(s["rec_duration"])
+                info += " (offset " + format(s["offset"], "+.1f") + " s)"
+                if times:
+                    k = bisect_right(times, lt) - 1
+                    if k >= 0:
+                        info += "  line start: " + fmt_time(times[k])
+                if s["source"]:
+                    info += "\nSource: " + s["source"]
+                set_text(info_label, info)
+            else:
+                set_text(info_label, "")
+            if not autohide:
+                chrome = (top_bar.winfo_reqheight(), panel.winfo_reqheight())
+                if chrome != ctl["chrome"]:
+                    layout()
+                    root.update_idletasks()
+
+        if times:
+            idx = clamped_index(times, lt, scroll)
+            items = []
+            for k in range(5):
+                j = idx + k - 2
+                if k == 2 and idx < 0:
+                    items.append("♪")
+                elif 0 <= j < len(lines):
+                    items.append(lines[j] or "♪")
+                else:
+                    items.append("")
+        else:
+            items = ["", "", s["message"], "", ""]
+
+        footer = ""
+        if scroll:
+            footer = "browsing - click a line to sync"
+        elif times or s["note"]:
+            n_alts = len(s["alts"])
+            head = ("result %d/%d" % (s["alt_idx"] + 1, n_alts)) if n_alts > 1 else ""
+            footer = " - ".join(x for x in (head, s["note"]) if x)
+            footer = footer if len(footer) < 80 else footer[:77] + "..."
+
+        bottom_pad = (panel.winfo_height() or panel.winfo_reqheight()) if (ctl["visible"] and autohide) else 0
+        sig = (tuple(items), footer, canvas.winfo_width(), canvas.winfo_height(), bottom_pad,
+               theme_name, active_color_name, font_family, font_size, transparent)
+        if sig != _draw["sig"]:
+            render(items, footer, bottom_pad)
+            _draw["sig"] = sig
+        root.after(100, refresh)
+
+    refresh()
+    root.mainloop()
 
 
-refresh()
-root.mainloop()
+if __name__ == "__main__":
+    main()
