@@ -1,0 +1,46 @@
+# Lyrics Overlay — Rust migration
+
+Status: Stage 0 source inventory complete; no legacy execution, Rust build, benchmarks, or feature parity verified yet.
+Baseline: Python v1.6, main commit 5cf7e5d810c4881a4446b470895405194887f4a2.
+Reference: https://github.com/google/skills/tree/main/skills/developers/migrate-to-rust (skill v1.0.1).
+
+## 1. Scope and baseline
+Preserve the existing Python release on main. Develop on rust-migration, with the Rust workspace under rust/ until parity is proven. Windows 10/11 x64 first; no paid API, accounts, analytics or required Python runtime in the finished application. MIT license retained.
+Legacy preparation: `python -m pip install -r requirements.txt`; optional `python -m pip install syncedlyrics`.
+Legacy test: `python -m unittest discover -s tests -v`.
+Legacy app: `python lyrics_overlay.pyw`.
+Working directory: isolated clone of cisey/lyrics-overlay at the baseline commit. Use Windows for application runs; isolate USERPROFILE/test files and do not run the GUI or install external dependencies before the skill's baseline execution gate.
+Record startup, idle/playing CPU, working set/private memory, search latency, UI responsiveness and release executable size under comparable Windows hardware and workloads. Separate network time from core performance. No measurements claimed.
+
+## 2. Architecture
+- Rust library with forbid(unsafe_code): text normalization (including Turkish), query generation, LRC and Musixmatch JSON parsing, credit removal, estimated timing, candidate ranking, alternative deduplication, media clock and state transitions.
+- Windows executable: evaluate windows crate GSMTC bindings, eframe/egui native overlay (transparent frameless always-on-top), tray-icon. Spike native capabilities and measure GPU/CPU costs before finalizing UI stack; dependencies can internally use unsafe, application code should not. Any unavoidable native bridge needs explicit justification and isolation.
+- reqwest with bounded timeouts, serde/serde_json for HTTP and persistence; asynchronous workers with generation IDs/cancellation, no stale search result may overwrite a new song. Avoid holding locks across I/O.
+- Provider trait: LRCLIB, NetEase, KuGou, QQ Music, Musixmatch, optional Megalobiz and Genius. Preserve matching and fallback order; no Python subprocess in final app. Use mock HTTP for tests, document unsupported providers explicitly, no rate-limit bypass.
+- Isolated Rust data paths initially. Read legacy settings/cache without modifying original; preserve unknown fields where feasible, validate entries, atomic replacement on Windows and recover safely from corruption. Preserve 300-song cache and 500-song offset limits.
+
+## 3. Feature parity checklist
+- [ ] Existing unit tests ported and differential fixtures captured (synthetic lyrics only).
+- [ ] Automatic Windows media detection, playback/pause/seek and session changes.
+- [ ] All seven provider adapters, synced and estimated timing fallbacks.
+- [ ] Manual search, Auto cache bypass and >600-second override, Next/deep search, 12 alternatives.
+- [ ] LRC offsets, per-song offsets +/-0.5s and +/-5s, click-to-sync, scroll with 8-second return.
+- [ ] Nine themes, eight active line colors, six fonts, five sizes.
+- [ ] Transparent outlined text, opacity 30–100%, auto-hide controls, resize and drag, multi-monitor edge snapping and DPI.
+- [ ] Tray Show/Hide/Exit, single instance, log viewer and rotation, persistent geometry and appearance.
+- [ ] Windows 10/11 manual acceptance and no-Python executable.
+
+## 4. Implementation and verification
+Port pure domain code first, then storage, providers and Windows media, then GUI and packaging. Use small modules and tests. Compare Python vs Rust on deterministic fixtures (exact lines, ordering and discrete state; floating timestamp tolerance 1e-6 seconds). Add property tests for malformed LRC, Unicode, timestamps, cache bounds and stale worker responses. CI: Windows runner cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test --all-targets, cargo test --doc, cargo build --release. Target high branch coverage for domain modules (95% aspirational); report actual coverage, do not claim UI coverage from core tests. No merging until functional parity and user acceptance.
+Review possible bugs during port: malformed/nonfinite timestamps, stale worker completion, corrupted cache/settings, provider timeouts, screen geometry on negative-coordinate monitors, high-DPI and sleep/resume. These are review targets, not confirmed bugs.
+
+## 5. Optimization
+Use Google skill's telemetry ledger for actual engineering runs. Its PRNG/SoA/SIMD stages are aimed at numerical workloads and do not fit this small I/O/UI-driven app unless profiling proves a need. Mark them not applicable, not completed. Use deterministic fixtures rather than random simulation seeds. Evaluate event-driven repaint, bounded polling, cancellation, binary size, release LTO and optionally PGO only after measuring. Record failed tests and fixes with maximum five iterations per phase. Publish actual before/after metrics and infographic only from measured data.
+
+## 6. Release and rollback
+Create a Windows x64 release artifact in GitHub Actions; no automatic publication or main replacement during migration. Verify exe on clean Windows without Python, archive legacy version, provide checksum and bilingual usage/privacy documentation. Keep Python version as fallback until approved. Record each milestone and unresolved gap in this document.
+
+## Progress
+- Source inventory: README, requirements, Python source structure and offline test source reviewed.
+- Baseline branch identified and rust-migration branch created.
+- Plan committed; implementation, execution, CI, Windows validation and benchmarking remain pending.
