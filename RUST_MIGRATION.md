@@ -44,3 +44,8 @@ Create a Windows x64 release artifact in GitHub Actions; no automatic publicatio
 - Source inventory: README, requirements, Python source structure and offline test source reviewed.
 - Baseline branch identified and rust-migration branch created.
 - Plan committed; implementation, execution, CI, Windows validation and benchmarking remain pending.
+
+### Core port — d2ef9dfc
+- Added `rust/Cargo.toml`, safe Rust library, lyrics/matching/playback modules and deterministic/property test source.
+- No local Rust toolchain or GitHub network access in execution container; build/test not yet run. GitHub Actions verification is the next gate.
+- Candidate ranking, cache, state and providers are not ported yet. No Windows UI or exe yet.

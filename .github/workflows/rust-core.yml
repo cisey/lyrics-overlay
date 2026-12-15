@@ -1,0 +1,34 @@
+name: Rust core verification
+on:
+  push:
+    branches: [rust-migration]
+    paths: ['rust/**', '.github/workflows/rust-core.yml']
+  pull_request:
+    paths: ['rust/**', '.github/workflows/rust-core.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        run: rustup update stable
+      - name: Install lint and formatting tools
+        run: rustup component add clippy rustfmt --toolchain stable
+      - name: Unit and integration tests
+        run: cargo +stable test --all-targets
+      - name: Documentation tests
+        run: cargo +stable test --doc
+      - name: Clippy
+        run: cargo +stable clippy --all-targets -- -D warnings
+      - name: Release build
+        run: cargo +stable build --release
