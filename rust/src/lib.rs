@@ -11,3 +11,4 @@ pub mod providers;
 pub mod media;
 pub mod controller;
 pub mod diagnostics;
+pub mod geometry;

@@ -3,6 +3,7 @@ mod storage;
 mod theme;
 mod tray;
 mod instance;
+mod monitors;
 
 use eframe::egui::{self,Align,Color32,FontFamily,FontId,RichText,Sense,ViewportCommand};
 use lyrics_overlay_core::{
@@ -34,7 +35,7 @@ pub fn run()->Result<(),Box<dyn std::error::Error>>{
         let controller=Controller{settings,cache,..Default::default()};
         let log=lyrics_overlay_core::diagnostics::Log::new(storage.log_path());
         let tray=tray::Tray::new(&cc.egui_ctx);
-        let mut app=Overlay{log,tray:tray.ok(),show_log:false,hidden:false,geometry_dirty:false,controller,storage,appearance,fonts,web_sources,warning,runtime,http,media_rx,media_worker,result_tx,result_rx,search_worker:None,query:String::new(),show_settings:false,last_inside:Instant::now(),started:Instant::now(),geometry,last_save:Instant::now()};
+        let mut app=Overlay{log,tray:tray.ok(),show_log:false,hidden:false,geometry_dirty:false,monitors:monitors::MonitorTracker::default(),controller,storage,appearance,fonts,web_sources,warning,runtime,http,media_rx,media_worker,result_tx,result_rx,search_worker:None,query:String::new(),show_settings:false,last_inside:Instant::now(),started:Instant::now(),geometry,last_save:Instant::now()};
         app.log.record("Rust preview started");
         if app.tray.is_none(){app.log.record("Tray unavailable; minimize remains available");}
         app.apply_style(&cc.egui_ctx);
@@ -50,6 +51,7 @@ struct Overlay{
     show_log:bool,
     hidden:bool,
     geometry_dirty:bool,
+    monitors:monitors::MonitorTracker,
     controller:Controller,
     storage:Storage,
     appearance:Appearance,
@@ -229,6 +231,7 @@ impl Overlay{
             ui.add(egui::Slider::new(&mut self.appearance.opacity,30.0..=100.0).text("Opacity %"));
             ui.checkbox(&mut self.appearance.transparent,"Transparent lyrics");
             ui.checkbox(&mut self.appearance.autohide,"Auto-hide controls");
+            ui.checkbox(&mut self.appearance.snap,"Snap to screen edges");
             if ui.button("View local diagnostics").clicked(){self.show_log=true;}
             ui.checkbox(&mut self.web_sources,"Optional web sources (Megalobiz / Genius)");
             ui.small("Musixmatch is optional via MUSIXMATCH_API_KEY.");
@@ -316,6 +319,7 @@ impl eframe::App for Overlay{
         });
         if self.show_settings{self.settings_window(ctx);}
         if self.show_log{self.log_window(ctx);}
+        self.monitors.update(ctx,self.appearance.snap);
         self.record_geometry(ctx);
         ctx.request_repaint_after(if self.controller.media.as_ref().is_some_and(|m|m.playing){Duration::from_millis(100)}else{Duration::from_millis(500)});
     }

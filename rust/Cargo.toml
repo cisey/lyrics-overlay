@@ -31,6 +31,8 @@ eframe = { version = "0.31.1", default-features = false, features = ["glow", "de
 tray-icon = "0.19.2"
 fs2 = "0.4"
 
+display-info = "=0.5.10"
+
 [[bin]]
 name = "lyrics-overlay"
 path = "src/main.rs"

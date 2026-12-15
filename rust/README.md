@@ -27,3 +27,5 @@ A first overlay preview connects media detection, search workers, lyrics, offset
 
 ### Experimental Windows preview artifact
 After a successful Windows CI job, download `lyrics-overlay-rust-windows-preview` from the relevant GitHub Actions run (GitHub sign-in may be required). Extract and verify SHA256SUMS.txt. This is unsigned experimental software, not a production release. Tray Show/Hide/Exit, per-user Rust instance locking and current-session diagnostic viewer are included but await interactive validation. Diagnostics are local and rotate at 300 KiB. Python runs independently; no Python files are overwritten.
+
+Multi-monitor placement now uses real display bounds, supports negative positions, and includes optional edge snapping and off-screen recovery. It uses full screen bounds, not the taskbar work area; mixed DPI and physical-monitor behavior still need testing.
