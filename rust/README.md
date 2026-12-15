@@ -1,0 +1,16 @@
+# Lyrics Overlay Rust core (work in progress)
+
+This library is the first incremental port, not a usable desktop application.
+The Python application remains available unchanged at repository root.
+
+Implemented: title normalization and query generation, LRC/JSON parsing, plain-text timing, media clock and live line index. Remaining: candidate selection, state, storage, providers, Windows media, overlay UI, tray, release packaging and differential verification.
+
+Run from the repository root:
+
+```sh
+cargo test --manifest-path rust/Cargo.toml --all-targets
+cargo test --manifest-path rust/Cargo.toml --doc
+cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+```
+
+Requires Rust 1.80+ (LazyLock); current stable recommended. No actual lyrics are bundled; tests use synthetic fixtures. Deliberate differences: malformed/nonfinite time values are discarded, and scroll offsets saturate rather than overflow. Full parity is not yet verified.

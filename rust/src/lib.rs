@@ -1,0 +1,5 @@
+#![forbid(unsafe_code)]
+//! Platform-independent domain logic for Lyrics Overlay.
+pub mod lyrics;
+pub mod matching;
+pub mod playback;
