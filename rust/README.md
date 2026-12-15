@@ -3,7 +3,7 @@
 This library is the first incremental port, not a usable desktop application.
 The Python application remains available unchanged at repository root.
 
-Implemented: title normalization and query generation, LRC/JSON parsing, plain-text timing, media clock and live line index. Also implemented: candidate selection, bounded cache, validated settings and generation-tagged search state. First four provider adapters and bounded async search implemented (LRCLIB, NetEase, KuGou, QQ Music); mock tests only, live service compatibility unverified. Optional adapters: Musixmatch with authorized API key, Megalobiz and Genius public web lookup (opt-in via SearchEngine::with_optional_sources). Live access not verified. Remaining: Windows media, overlay UI, tray, release packaging and differential verification.
+Implemented: title normalization and query generation, LRC/JSON parsing, plain-text timing, media clock and live line index. Also implemented: candidate selection, bounded cache, validated settings and generation-tagged search state. First four provider adapters and bounded async search implemented (LRCLIB, NetEase, KuGou, QQ Music); mock tests only, live service compatibility unverified. Optional adapters: Musixmatch with authorized API key, Megalobiz and Genius public web lookup (opt-in via SearchEngine::with_optional_sources). Live access not verified. Added Windows GSMTC polling and platform-independent controller; real Windows media session behavior remains unverified. Remaining: GUI, worker integration, tray, release packaging and differential verification.
 
 Run from the repository root:
 
@@ -14,3 +14,5 @@ cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
 ```
 
 Requires Rust 1.80+ (LazyLock); current stable recommended. No actual lyrics are bundled; tests use synthetic fixtures. Deliberate differences: malformed/nonfinite time values are discarded, and scroll offsets saturate rather than overflow. Full parity is not yet verified.
+
+Windows interactive diagnostic (not a GUI): `cargo run --manifest-path rust/Cargo.toml --example media_probe`. Play/pause/seek in Spotify or a browser during the probe. The probe prints local media metadata; it does not upload it.

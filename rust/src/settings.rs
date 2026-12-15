@@ -93,7 +93,7 @@ impl Settings {
             active_color: self.choice("active_color", COLORS, "yellow"),
             font: self.choice("font", FONTS, "Segoe UI"),
             font_size: self.num("font_size",17.0).clamp(12.0,34.0) as u32,
-            opacity: self.num("opacity",100.0).clamp(30.0,100.0),
+            opacity: self.num("opacity",93.0).clamp(30.0,100.0),
             transparent: self.bool_value("transparent",false),
             autohide: self.bool_value("autohide",true),
             snap: self.bool_value("snap",true),

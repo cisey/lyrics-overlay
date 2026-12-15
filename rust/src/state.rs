@@ -64,6 +64,11 @@ pub enum Action {
 }
 
 impl SearchState {
+    /// Clear media and invalidate any pending searches.
+    pub fn clear_media(&mut self) {
+        *self = Self { generation: self.generation.wrapping_add(1), ..Self::default() };
+    }
+
     fn request(&self, kind: SearchKind) -> Option<SearchRequest> {
         Some(SearchRequest { generation:self.generation, song:self.song.clone()?,
             manual:self.manual.clone(), kind })

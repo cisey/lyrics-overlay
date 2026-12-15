@@ -8,3 +8,5 @@ pub mod cache;
 pub mod settings;
 pub mod state;
 pub mod providers;
+pub mod media;
+pub mod controller;
