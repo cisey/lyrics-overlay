@@ -1,0 +1,187 @@
+//! Asynchronous provider adapters, testable transport, and bounded search orchestration.
+mod http;
+mod lrclib;
+mod netease;
+mod kugou;
+mod qq;
+
+pub use http::{Http, HttpRequest, ReqwestHttp};
+pub use lrclib::Lrclib;
+pub use netease::Netease;
+pub use kugou::Kugou;
+pub use qq::QqMusic;
+
+use crate::{candidates::{is_exact, Candidate, RawCandidate}, matching::{guess_pairs,make_queries,norm_tokens,pair_sim,similarity}, state::{SearchKind,SearchRequest}};
+use async_trait::async_trait;
+use serde_json::Value;
+use std::{collections::BTreeMap,sync::Arc,time::Duration};
+use tokio::{task::JoinSet,time::{timeout,Instant}};
+
+pub type ProviderResult = Result<Vec<Candidate>, String>;
+
+#[derive(Debug, Clone)]
+pub struct Query {
+    pub pairs: Vec<(String,String)>,
+    pub queries: Vec<String>,
+    pub duration: f64,
+    pub manual: Option<String>,
+    pub deep: bool,
+    tokens: Vec<(Vec<String>,Vec<String>)>,
+}
+
+impl Query {
+    pub fn from_request(request:&SearchRequest)->Self {
+        let manual=request.manual.clone();
+        let (pairs,queries,tokens)=if let Some(s)=&manual {
+            let words:Vec<_>=s.split_whitespace().collect();
+            let mut queries=vec![s.clone()];
+            for k in 1..=3.min(words.len().saturating_sub(1)) {
+                queries.push(words[k..].join(" "));
+            }
+            (vec![],queries,vec![(vec![],norm_tokens(s))])
+        } else {
+            let pairs=guess_pairs(&request.song.title,&request.song.artist);
+            let queries=make_queries(&pairs);
+            let tokens=pairs.iter().map(|(a,t)|(norm_tokens(a),norm_tokens(t))).collect();
+            (pairs,queries,tokens)
+        };
+        Self{pairs,queries,tokens,duration:request.song.duration,manual,deep:request.kind==SearchKind::Deep}
+    }
+
+    pub fn score(&self,name:&str,artist:&str)->f64 {
+        if self.tokens.is_empty(){return 1.0;}
+        self.tokens.iter().map(|(a,t)|if self.manual.is_some(){similarity(t,name,artist)}else{pair_sim(a,t,name,artist)}).fold(0.0,f64::max)
+    }
+
+    pub fn exact(&self,candidates:&[Candidate])->bool {
+        candidates.iter().any(|c|is_exact(c,self.duration,self.manual.is_some()))
+    }
+
+    pub fn first_query(&self)->&str {self.queries.first().map_or("",String::as_str)}
+}
+
+#[async_trait]
+pub trait Provider: Send+Sync {
+    fn name(&self)->&'static str;
+    async fn search(&self,http:&dyn Http,query:&Query)->ProviderResult;
+}
+
+#[derive(Debug,Default)]
+pub struct SearchReport {
+    pub candidates: Vec<Candidate>,
+    pub errors: BTreeMap<String,String>,
+    pub counts: BTreeMap<String,usize>,
+}
+
+impl SearchReport {
+    fn record(&mut self,name:&str,result:ProviderResult){
+        match result {
+            Ok(c)=>{self.counts.insert(name.into(),c.len());self.candidates.extend(c);}
+            Err(e)=>{self.errors.insert(name.into(),e);}
+        }
+    }
+
+    pub fn failure_message(&self,query:&Query)->String {
+        let mut msg=if self.errors.contains_key("LRCLIB") && self.errors.len()>=2 {
+            "Could not reach the lyrics services (check your internet)".into()
+        } else if self.candidates.is_empty() {
+            format!("No lyrics found: «{}»",query.first_query())
+        } else {format!("Found tracks but no usable lyrics: «{}»",query.first_query())};
+        if !self.errors.is_empty() && !msg.starts_with("Could not reach"){
+            msg.push_str(&format!("\n({} unreachable)",self.errors.keys().cloned().collect::<Vec<_>>().join(", ")));
+        }
+        msg
+    }
+}
+
+/// LRCLIB gets its own bounded stage; fallback providers share a bounded parallel stage.
+/// Dropping this future aborts the parallel workers, and dropping a reqwest future cancels its request.
+pub struct SearchEngine {
+    primary: Arc<dyn Provider>,
+    fallback: Vec<Arc<dyn Provider>>,
+    http: Arc<dyn Http>,
+    stage_timeout: Duration,
+}
+
+impl SearchEngine {
+    pub fn new(http:Arc<dyn Http>)->Self {
+        Self::with_providers(http,Arc::new(Lrclib),vec![Arc::new(Netease),Arc::new(Kugou),Arc::new(QqMusic)],Duration::from_secs(10))
+    }
+
+    pub fn with_providers(http:Arc<dyn Http>,primary:Arc<dyn Provider>,fallback:Vec<Arc<dyn Provider>>,stage_timeout:Duration)->Self {
+        Self{http,primary,fallback,stage_timeout}
+    }
+
+    pub async fn search(&self,query:&Query)->SearchReport {
+        let mut report=SearchReport::default();
+        let primary=timeout(self.stage_timeout,self.primary.search(self.http.as_ref(),query)).await
+            .unwrap_or_else(|_|Err("provider deadline exceeded".into()));
+        report.record(self.primary.name(),primary);
+        if !query.deep && query.exact(&report.candidates){return report;}
+        let mut workers=JoinSet::new();
+        for provider in &self.fallback {
+            let (provider,http,query)=(Arc::clone(provider),Arc::clone(&self.http),query.clone());
+            workers.spawn(async move{(provider.name(),provider.search(http.as_ref(),&query).await)});
+        }
+        let deadline=Instant::now()+self.stage_timeout;
+        while !workers.is_empty(){
+            match tokio::time::timeout_at(deadline,workers.join_next()).await {
+                Ok(Some(Ok((name,result))))=>report.record(name,result),
+                Ok(Some(Err(_)))=>{report.errors.insert("worker".into(),"provider task failed".into());}
+                _=>break,
+            }
+            if !query.deep && query.exact(&report.candidates){break;}
+        }
+        if !workers.is_empty() && Instant::now()>=deadline {
+            for p in &self.fallback {
+                if !report.counts.contains_key(p.name()) && !report.errors.contains_key(p.name()){
+                    report.errors.insert(p.name().into(),"provider deadline exceeded".into());
+                }
+            }
+        }
+        workers.abort_all();
+        report
+    }
+}
+
+pub(crate) fn string(v:&Value)->String {
+    match v {Value::String(s)=>s.clone(),Value::Number(n)=>n.to_string(),_=>String::new()}
+}
+
+pub(crate) fn num(v:&Value)->f64 {
+    v.as_f64().or_else(||v.as_str()?.parse().ok()).filter(|x|x.is_finite() && *x>=0.0).unwrap_or(0.0)
+}
+
+pub(crate) fn items(v:&Value)->impl Iterator<Item=&Value> {
+    v.as_array().into_iter().flatten().filter(|v|v.is_object())
+}
+
+pub(crate) fn artists(v:&Value)->String {
+    v.as_array().into_iter().flatten().map(|a|if a.is_object(){string(&a["name"])}else{string(a)}).collect::<Vec<_>>().join(" ")
+}
+
+#[derive(Debug)]
+pub(crate) struct Track {
+    pub id:String,
+    pub name:String,
+    pub artist:String,
+    pub duration:f64,
+    pub sim:f64,
+}
+
+impl Track {
+    pub fn new(id:String,name:String,artist:String,duration:f64,q:&Query)->Option<Self> {
+        let sim=q.score(&name,&artist);
+        (sim>=0.5 && !id.is_empty()).then_some(Self{id,name,artist,duration,sim})
+    }
+
+    pub fn candidate(&self,source:&str,lrc:&str,plain:&str)->Option<Candidate> {
+        Candidate::from_raw(RawCandidate{source,name:&self.name,artist:&self.artist,duration:self.duration,sim:self.sim,lrc,plain,verified:true})
+    }
+}
+
+pub(crate) fn sort_tracks(tracks:&mut [Track],duration:f64) {
+    let diff=|t:&Track|if duration>0.0 && t.duration>0.0{(t.duration-duration).abs()}else{999.0};
+    let bucket=|t:&Track|format!("{:.1}",t.sim).parse::<f64>().unwrap_or(0.0);
+    tracks.sort_by(|a,b|bucket(b).total_cmp(&bucket(a)).then_with(||diff(a).total_cmp(&diff(b))));
+}

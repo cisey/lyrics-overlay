@@ -7,3 +7,4 @@ pub mod candidates;
 pub mod cache;
 pub mod settings;
 pub mod state;
+pub mod providers;

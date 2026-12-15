@@ -61,3 +61,9 @@ Create a Windows x64 release artifact in GitHub Actions; no automatic publicatio
 - Added read-only legacy settings import, validated appearance/geometry, atomic persistence, unknown-field preservation and per-song offsets capped at 500 on update.
 - Added generation-tagged single-owner search state, cache/Auto/manual/long-track behavior, bounded alternatives, deduplicated deep search, stale/duplicate worker response protection and 8-second browsing return.
 - Added regression test source. New code not yet verified by CI; provider workers and native GUI are not connected. Click-to-sync UI, log, actual cancellation and Windows runtime acceptance remain pending. No benchmark or full parity claims.
+
+### Provider infrastructure and first four sources
+- Implemented reqwest HTTPS-only transport (4 MiB response limit, per-request timeout, bounded redirects, JSON/JSONP parsing without execution); async provider interface and two-stage search with 10-second deadline per stage, early success and cancellation by dropping/aborting tasks.
+- Ported LRCLIB, NetEase, KuGou and QQ Music using existing endpoints and ranking rules. No insecure HTTP fallback for KuGou. Unofficial interfaces may fail or change. No live requests made, no real lyrics bundled.
+- Added synthetic mocked transport tests for all four adapters, quick/deep search, deadline and failure handling. New code not yet compiled/tested in CI. Previous settings/state CI Linux passed; Windows pending at observation time.
+- Musixmatch, Megalobiz, Genius, desktop integration and real service validation remain pending. Do not claim seven-provider parity. Search timing is intentionally bounded to two 10-second stages rather than the legacy potentially unbounded sequential primary search; late responses can be omitted.

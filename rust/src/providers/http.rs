@@ -1,0 +1,83 @@
+//! HTTPS-only JSON transport with per-request time and response-size limits.
+use async_trait::async_trait;
+use serde_json::Value;
+use std::time::Duration;
+
+const MAX_BODY:usize=4*1024*1024;
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct HttpRequest {
+    pub url:String,
+    pub query:Vec<(String,String)>,
+    pub form:Option<Vec<(String,String)>>,
+    pub referer:Option<String>,
+}
+
+impl HttpRequest {
+    pub fn get(url:&str,query:&[(&str,&str)])->Self{
+        Self{url:url.into(),query:query.iter().map(|(k,v)|((*k).into(),(*v).into())).collect(),form:None,referer:None}
+    }
+    pub fn form(mut self,form:&[(&str,&str)])->Self{
+        self.form=Some(form.iter().map(|(k,v)|((*k).into(),(*v).into())).collect());self
+    }
+    pub fn referer(mut self,value:&str)->Self{self.referer=Some(value.into());self}
+}
+
+#[async_trait]
+pub trait Http:Send+Sync {
+    async fn json(&self,request:HttpRequest)->Result<Value,String>;
+}
+
+pub struct ReqwestHttp {client:reqwest::Client}
+
+impl ReqwestHttp {
+    pub fn new()->Result<Self,reqwest::Error>{
+        let client=reqwest::Client::builder()
+            .user_agent("LyricsOverlay-Rust/0.1 (https://github.com/cisey/lyrics-overlay)")
+            .https_only(true).redirect(reqwest::redirect::Policy::limited(3))
+            .connect_timeout(Duration::from_secs(4)).timeout(Duration::from_secs(8)).build()?;
+        Ok(Self{client})
+    }
+}
+
+/// Parse JSON or a traditional JSONP callback. Never evaluate JavaScript.
+pub fn parse_json_body(body:&str)->Result<Value,String>{
+    let text=body.trim_start_matches('\u{feff}').trim();
+    if let Ok(value)=serde_json::from_str(text){return Ok(value);}
+    let (name,rest)=text.split_once('(').ok_or("invalid JSON response")?;
+    if name.is_empty() || !name.chars().all(|c|c.is_ascii_alphanumeric() || matches!(c,'_'|'.'|'$')){
+        return Err("invalid JSONP callback".into());
+    }
+    let rest=rest.trim_end_matches(';').trim_end();
+    let inner=rest.strip_suffix(')').ok_or("invalid JSONP response")?;
+    serde_json::from_str(inner).map_err(|_|"invalid JSONP payload".into())
+}
+
+#[async_trait]
+impl Http for ReqwestHttp {
+    async fn json(&self,request:HttpRequest)->Result<Value,String>{
+        let mut builder=if let Some(form)=request.form{self.client.post(&request.url).form(&form)}else{self.client.get(&request.url)};
+        builder=builder.query(&request.query);
+        if let Some(referer)=request.referer{builder=builder.header(reqwest::header::REFERER,referer);}
+        let mut response=builder.send().await.map_err(|e|e.without_url().to_string())?
+            .error_for_status().map_err(|e|e.without_url().to_string())?;
+        if response.content_length().is_some_and(|n|n>MAX_BODY as u64){return Err("response too large".into());}
+        let mut bytes=Vec::new();
+        while let Some(chunk)=response.chunk().await.map_err(|e|e.without_url().to_string())?{
+            if bytes.len().saturating_add(chunk.len())>MAX_BODY{return Err("response too large".into());}
+            bytes.extend_from_slice(&chunk);
+        }
+        parse_json_body(&String::from_utf8_lossy(&bytes))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn json_and_jsonp(){
+        assert_eq!(parse_json_body("\u{feff} {\"a\":1}").unwrap()["a"],1);
+        assert_eq!(parse_json_body("callback({\"a\":1});").unwrap()["a"],1);
+        assert!(parse_json_body("alert(1);alert(2)").is_err());
+    }
+}
