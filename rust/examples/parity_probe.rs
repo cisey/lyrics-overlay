@@ -36,5 +36,20 @@ fn main(){
     let mut input=String::new();
     io::stdin().read_to_string(&mut input).unwrap();
     let fixtures:Vec<Value>=serde_json::from_str(&input).unwrap();
-    println!("{}",json!(fixtures.iter().map(evaluate).collect::<Vec<_>>()));
+    if std::env::args().any(|a|a=="--benchmark"){
+        use std::{hint::black_box,time::Instant};
+        const ROUNDS:usize=100;
+        for fixture in &fixtures{black_box(evaluate(fixture));}
+        let mut samples=Vec::new();
+        for _ in 0..7{
+            let start=Instant::now();
+            for _ in 0..ROUNDS{
+                for fixture in &fixtures{black_box(evaluate(black_box(fixture)));}
+            }
+            samples.push(start.elapsed().as_secs_f64());
+        }
+        println!("{}",json!({"rounds":ROUNDS,"fixtures":fixtures.len(),"seconds":samples}));
+    }else{
+        println!("{}",json!(fixtures.iter().map(evaluate).collect::<Vec<_>>()));
+    }
 }

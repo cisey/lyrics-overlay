@@ -1,1 +1,5 @@
 /target/
+/preview/
+/benchmark-results.json
+/desktop-measurement*.json
+__pycache__/

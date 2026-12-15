@@ -29,3 +29,14 @@ A first overlay preview connects media detection, search workers, lyrics, offset
 After a successful Windows CI job, download `lyrics-overlay-rust-windows-preview` from the relevant GitHub Actions run (GitHub sign-in may be required). Extract and verify SHA256SUMS.txt. This is unsigned experimental software, not a production release. Tray Show/Hide/Exit, per-user Rust instance locking and current-session diagnostic viewer are included but await interactive validation. Diagnostics are local and rotate at 300 KiB. Python runs independently; no Python files are overwritten.
 
 Multi-monitor placement now uses real display bounds, supports negative positions, and includes optional edge snapping and off-screen recovery. It uses full screen bounds, not the taskbar work area; mixed DPI and physical-monitor behavior still need testing.
+
+### Performance measurements
+Run `python rust/tests/benchmark_core.py` from the repository root with Python and stable Rust installed. The synthetic fixture comparison must pass before benchmarking; the output records seven warmed samples in rust/benchmark-results.json. It is not a GUI or live-network benchmark. CI publishes the same report by OS.
+
+For interactive Windows desktop measurements, open each edition separately, warm it up, find its PID in Task Manager and run from the repository root:
+
+```powershell
+.\rust\tools\measure-desktop.ps1 -ProcessId 1234 -Edition Rust -Scenario Playing -Seconds 60 -OutputPath desktop-measurement-rust.json
+```
+
+Repeat with Python and the same player, song, display and window settings. Measure Idle, Playing and Paused separately; repeat each at least three times. This measures sampled process CPU and memory, not GPU memory or startup time. No performance improvement is assumed before measurement.
