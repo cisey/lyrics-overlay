@@ -4,6 +4,8 @@ mod lrclib;
 mod netease;
 mod kugou;
 mod qq;
+mod optional;
+pub use optional::{Musixmatch,Megalobiz,Genius};
 
 pub use http::{Http, HttpRequest, ReqwestHttp};
 pub use lrclib::Lrclib;
@@ -106,6 +108,14 @@ pub struct SearchEngine {
 impl SearchEngine {
     pub fn new(http:Arc<dyn Http>)->Self {
         Self::with_providers(http,Arc::new(Lrclib),vec![Arc::new(Netease),Arc::new(Kugou),Arc::new(QqMusic)],Duration::from_secs(10))
+    }
+
+    /// Enable optional public web sources and an authorized Musixmatch API key.
+    /// No paid service or account is needed for the default four sources.
+    pub fn with_optional_sources(mut self, web_sources:bool, musixmatch:Option<String>)->Self {
+        if let Some(provider)=musixmatch.and_then(Musixmatch::new){self.fallback.push(Arc::new(provider));}
+        if web_sources{self.fallback.push(Arc::new(Megalobiz));self.fallback.push(Arc::new(Genius));}
+        self
     }
 
     pub fn with_providers(http:Arc<dyn Http>,primary:Arc<dyn Provider>,fallback:Vec<Arc<dyn Provider>>,stage_timeout:Duration)->Self {

@@ -1,6 +1,6 @@
 # Lyrics Overlay — Rust migration
 
-Status: Stage 0 source inventory complete; no legacy execution, Rust build, benchmarks, or feature parity verified yet.
+Status: incremental Rust core and provider implementation. Initial core CI verified; full desktop parity, real provider connectivity and benchmarks remain unverified.
 Baseline: Python v1.6, main commit 5cf7e5d810c4881a4446b470895405194887f4a2.
 Reference: https://github.com/google/skills/tree/main/skills/developers/migrate-to-rust (skill v1.0.1).
 
@@ -67,3 +67,9 @@ Create a Windows x64 release artifact in GitHub Actions; no automatic publicatio
 - Ported LRCLIB, NetEase, KuGou and QQ Music using existing endpoints and ranking rules. No insecure HTTP fallback for KuGou. Unofficial interfaces may fail or change. No live requests made, no real lyrics bundled.
 - Added synthetic mocked transport tests for all four adapters, quick/deep search, deadline and failure handling. New code not yet compiled/tested in CI. Previous settings/state CI Linux passed; Windows pending at observation time.
 - Musixmatch, Megalobiz, Genius, desktop integration and real service validation remain pending. Do not claim seven-provider parity. Search timing is intentionally bounded to two 10-second stages rather than the legacy potentially unbounded sequential primary search; late responses can be omitted.
+
+### Optional provider adapters
+- Added Musixmatch official API adapter requiring an authorized user-supplied key (not bundled, not mandatory, no paid subscription required by base app). Legacy musicxmatch-api depends on extracted web signatures and its inspected upstream source lacks get_subtitle; do not replicate this fragile mechanism. Reference: https://github.com/Strvm/musicxmatch-api/blob/main/src/musicxmatch_api/main.py and https://github.com/musixmatch/musixmatch-sdk.
+- Added opt-in Megalobiz and Genius HTML adapters using public endpoints and bounded HTTPS transport, no copied tracking cookies, no challenge bypass. Reference behavior: https://github.com/moehmeni/syncedlyrics/tree/master/syncedlyrics/providers. Both remain unverified candidate sources. Site changes/access restrictions may prevent use; no live access tested.
+- SearchEngine::with_optional_sources enables these adapters; default engine still uses four account-free sources. Optional adapters share the fallback deadline rather than a separate legacy final stage. UI preference integration remains pending.
+- Added synthetic fixtures; CI not yet verified for this commit. Windows media/GUI/EXE and comparative benchmarking still pending.

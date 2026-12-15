@@ -26,6 +26,7 @@ impl HttpRequest {
 #[async_trait]
 pub trait Http:Send+Sync {
     async fn json(&self,request:HttpRequest)->Result<Value,String>;
+    async fn text(&self,_request:HttpRequest)->Result<String,String>{Err("HTML transport unavailable".into())}
 }
 
 pub struct ReqwestHttp {client:reqwest::Client}
@@ -53,9 +54,8 @@ pub fn parse_json_body(body:&str)->Result<Value,String>{
     serde_json::from_str(inner).map_err(|_|"invalid JSONP payload".into())
 }
 
-#[async_trait]
-impl Http for ReqwestHttp {
-    async fn json(&self,request:HttpRequest)->Result<Value,String>{
+impl ReqwestHttp {
+    async fn body(&self,request:HttpRequest)->Result<String,String>{
         let mut builder=if let Some(form)=request.form{self.client.post(&request.url).form(&form)}else{self.client.get(&request.url)};
         builder=builder.query(&request.query);
         if let Some(referer)=request.referer{builder=builder.header(reqwest::header::REFERER,referer);}
@@ -67,7 +67,17 @@ impl Http for ReqwestHttp {
             if bytes.len().saturating_add(chunk.len())>MAX_BODY{return Err("response too large".into());}
             bytes.extend_from_slice(&chunk);
         }
-        parse_json_body(&String::from_utf8_lossy(&bytes))
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
+
+#[async_trait]
+impl Http for ReqwestHttp {
+    async fn json(&self,request:HttpRequest)->Result<Value,String>{
+        parse_json_body(&self.body(request).await?)
+    }
+    async fn text(&self,request:HttpRequest)->Result<String,String>{
+        self.body(request).await
     }
 }
 
