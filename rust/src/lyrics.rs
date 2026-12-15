@@ -72,6 +72,7 @@ pub fn parse_synced(text: &str) -> Vec<Line> {
         if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(trimmed) {
             let mut lines = Vec::new();
             for item in items {
+                if !item.is_object() { continue; }
                 let t = &item["time"];
                 let t = if t.is_object() { &t["total"] } else { t };
                 let time = t.as_f64().or_else(|| t.as_str()?.parse().ok());

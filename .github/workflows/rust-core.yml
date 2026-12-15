@@ -28,6 +28,11 @@ jobs:
         run: cargo +stable test --all-targets
       - name: Documentation tests
         run: cargo +stable test --doc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python baseline and Rust differential fixtures
+        run: python tests/compare_legacy.py
       - name: Clippy
         run: cargo +stable clippy --all-targets -- -D warnings
       - name: Release build

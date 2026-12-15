@@ -177,6 +177,8 @@ impl SearchState {
         if self.quick_running || self.deep_running { return Action::None; }
         let Some(song) = &self.song else { return Action::None; };
         if song.title.is_empty() && self.manual.is_none() { return Action::None; }
+        // If automatic selection rejected every candidate, Next must not skip the first alternative.
+        if self.lines.is_empty() && !self.alternatives.is_empty() { return self.select(0); }
         if self.alt_index + 1 < self.alternatives.len() { return self.select(self.alt_index+1); }
         if self.deep_done {
             self.note = "no other results found".into();

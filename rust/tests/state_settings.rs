@@ -90,3 +90,18 @@ fn settings_import_limits_and_atomic_roundtrip() {
     fs::write(&new,"{").unwrap();
     assert!(Settings::load(&new).is_err());
 }
+
+#[test]
+fn next_does_not_skip_first_rejected_alternative() {
+    let mut s=SearchState::default();
+    let (settings,cache)=(Settings::default(),Cache::default());
+    let quick=request(s.start(song("Song",200.0),None,false,&settings,&cache));
+    let mut first=cand("First");
+    first.duration=500.0;
+    let mut second=cand("Second");
+    second.duration=600.0;
+    assert_eq!(s.complete(&quick,&[first,second],""),Action::None);
+    assert!(s.lines.is_empty());
+    assert!(matches!(s.next_result(),Action::Save(_)));
+    assert_eq!(s.source,"First");
+}

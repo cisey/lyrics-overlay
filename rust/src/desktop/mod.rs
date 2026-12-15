@@ -138,7 +138,7 @@ impl Overlay{
             let width=(ui.available_width()-94.0).max(32.0);
             let response=ui.add_sized([width,24.0],egui::Label::new(RichText::new(title).strong()).truncate().sense(Sense::click_and_drag()));
             if response.drag_started(){ctx.send_viewport_cmd(ViewportCommand::StartDrag);}
-            if ui.button("⚙").on_hover_text("Settings").clicked(){self.show_settings=!self.show_settings;}
+            if ui.button("⚙").on_hover_text("Settings").clicked(){self.show_settings = !self.show_settings;}
             if ui.button("−").on_hover_text("Hide / minimize").clicked(){self.hide(ctx);}
             if ui.button("×").on_hover_text("Exit").clicked(){ctx.send_viewport_cmd(ViewportCommand::Close);}
         });
