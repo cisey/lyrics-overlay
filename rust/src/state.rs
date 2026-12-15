@@ -64,6 +64,9 @@ pub enum Action {
 }
 
 impl SearchState {
+    /// Current search generation, for cancellation by the desktop owner.
+    pub fn generation(&self) -> u64 { self.generation }
+
     /// Clear media and invalidate any pending searches.
     pub fn clear_media(&mut self) {
         *self = Self { generation: self.generation.wrapping_add(1), ..Self::default() };

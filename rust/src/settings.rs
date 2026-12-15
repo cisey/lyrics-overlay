@@ -87,6 +87,14 @@ impl Settings {
         self.values.get(key).and_then(number).unwrap_or(fallback)
     }
 
+    pub fn optional_web_sources(&self) -> bool {
+        self.bool_value("optional_web_sources", false)
+    }
+
+    pub fn set_optional_web_sources(&mut self, enabled: bool) {
+        self.values.insert("optional_web_sources".into(), Value::from(enabled));
+    }
+
     pub fn appearance(&self) -> Appearance {
         Appearance {
             theme: self.choice("theme", THEMES, "dark"),

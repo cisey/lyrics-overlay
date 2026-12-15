@@ -25,3 +25,9 @@ proptest = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Foundation", "Media_Control"] }
+
+eframe = { version = "0.31.1", default-features = false, features = ["glow", "default_fonts"] }
+
+[[bin]]
+name = "lyrics-overlay"
+path = "src/main.rs"
