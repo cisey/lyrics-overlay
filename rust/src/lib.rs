@@ -3,3 +3,5 @@
 pub mod lyrics;
 pub mod matching;
 pub mod playback;
+pub mod candidates;
+pub mod cache;

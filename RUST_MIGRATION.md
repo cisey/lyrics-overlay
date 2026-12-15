@@ -49,3 +49,9 @@ Create a Windows x64 release artifact in GitHub Actions; no automatic publicatio
 - Added `rust/Cargo.toml`, safe Rust library, lyrics/matching/playback modules and deterministic/property test source.
 - No local Rust toolchain or GitHub network access in execution container; build/test not yet run. GitHub Actions verification is the next gate.
 - Candidate ranking, cache, state and providers are not ported yet. No Windows UI or exe yet.
+
+### Candidate selection and cache
+- Added typed candidates, legacy confidence tiers, duration checks, alternative deduplication and 12-result cap, plus tests.
+- Added bounded 300-song cache, 60-second mismatch rejection, read-only legacy import, versioned Rust JSON and atomic replacement with explicit corrupt-file error.
+- First core CI run 49651815343: Linux tests, doc tests, Clippy and release build passed; Windows still running at time of writing. New modules not yet verified by CI.
+- Application integration, settings, providers, and native overlay remain pending. No benchmark, differential or coverage claims.
