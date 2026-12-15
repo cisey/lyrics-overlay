@@ -6,6 +6,7 @@ pub struct Storage {
     pub settings:PathBuf,
     pub cache:PathBuf,
     pub writable_settings:bool,
+    pub ready:bool,
     pub writable_cache:bool,
 }
 
@@ -34,7 +35,7 @@ impl Storage{
             Some(p)=>{let ready=fs::create_dir_all(&p).is_ok();(p,ready)}
             None=>(PathBuf::new(),false),
         };
-        let mut storage=Self{settings:root.join("settings.json"),cache:root.join("cache.json"),writable_settings:ready,writable_cache:ready};
+        let mut storage=Self{settings:root.join("settings.json"),cache:root.join("cache.json"),writable_settings:ready,writable_cache:ready,ready};
         if !ready{
             return (storage,Settings::default(),Cache::default(),"User data directory unavailable; persistence disabled.".into());
         }
@@ -47,6 +48,10 @@ impl Storage{
             Err(e)=>{storage.writable_cache=false;warning.push_str(&format!("Cache not loaded: {e}. Original preserved."));Cache::default()}
         };
         (storage,settings,cache,warning)
+    }
+
+    pub fn log_path(&self)->Option<PathBuf>{
+        self.ready.then(||self.settings.with_file_name("overlay.log"))
     }
 
     pub fn save_settings(&self,s:&Settings)->io::Result<()>{

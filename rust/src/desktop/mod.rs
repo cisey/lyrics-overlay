@@ -1,6 +1,8 @@
 //! Windows overlay preview. UI owns state, background workers own network I/O.
 mod storage;
 mod theme;
+mod tray;
+mod instance;
 
 use eframe::egui::{self,Align,Color32,FontFamily,FontId,RichText,Sense,ViewportCommand};
 use lyrics_overlay_core::{
@@ -11,7 +13,8 @@ use std::{collections::HashSet,sync::{mpsc,Arc},time::{Duration,Instant}};
 use storage::Storage;
 use tokio::{runtime::Runtime,sync::watch,task::JoinHandle};
 
-pub fn run()->eframe::Result<()>{
+pub fn run()->Result<(),Box<dyn std::error::Error>>{
+    let _instance=instance::acquire()?;
     let (storage,settings,cache,warning)=Storage::open();
     let geometry=settings.geometry();
     let mut viewport=egui::ViewportBuilder::default().with_title("Lyrics Overlay — Rust preview")
@@ -19,7 +22,7 @@ pub fn run()->eframe::Result<()>{
         .with_min_inner_size([300.0,220.0]).with_decorations(false)
         .with_always_on_top().with_transparent(true).with_resizable(true);
     if let (Some(x),Some(y))=(geometry.x,geometry.y){viewport=viewport.with_position([x as f32,y as f32]);}
-    eframe::run_native("Lyrics Overlay",eframe::NativeOptions{viewport,..Default::default()},Box::new(move|cc|{
+    Ok(eframe::run_native("Lyrics Overlay",eframe::NativeOptions{viewport,..Default::default()},Box::new(move|cc|{
         let runtime=Runtime::new()?;
         let http=Arc::new(ReqwestHttp::new()?);
         let (media_tx,media_rx)=watch::channel(MediaEvent::NoSession);
@@ -29,15 +32,24 @@ pub fn run()->eframe::Result<()>{
         let appearance=settings.appearance();
         let web_sources=settings.optional_web_sources();
         let controller=Controller{settings,cache,..Default::default()};
-        let mut app=Overlay{controller,storage,appearance,fonts,web_sources,warning,runtime,http,media_rx,media_worker,result_tx,result_rx,search_worker:None,query:String::new(),show_settings:false,last_inside:Instant::now(),started:Instant::now(),geometry,last_save:Instant::now()};
+        let log=lyrics_overlay_core::diagnostics::Log::new(storage.log_path());
+        let tray=tray::Tray::new(&cc.egui_ctx);
+        let mut app=Overlay{log,tray:tray.ok(),show_log:false,hidden:false,geometry_dirty:false,controller,storage,appearance,fonts,web_sources,warning,runtime,http,media_rx,media_worker,result_tx,result_rx,search_worker:None,query:String::new(),show_settings:false,last_inside:Instant::now(),started:Instant::now(),geometry,last_save:Instant::now()};
+        app.log.record("Rust preview started");
+        if app.tray.is_none(){app.log.record("Tray unavailable; minimize remains available");}
         app.apply_style(&cc.egui_ctx);
         if let Err(e)=app.storage.save_settings(&app.controller.settings){app.warning=format!("Settings: {e}");}
         if let Err(e)=app.storage.save_cache(&app.controller.cache){app.warning=format!("Cache: {e}");}
         Ok(Box::new(app))
-    }))
+    }))?)
 }
 
 struct Overlay{
+    log:lyrics_overlay_core::diagnostics::Log,
+    tray:Option<tray::Tray>,
+    show_log:bool,
+    hidden:bool,
+    geometry_dirty:bool,
     controller:Controller,
     storage:Storage,
     appearance:Appearance,
@@ -71,6 +83,7 @@ impl Overlay{
             }
             Action::Search(request)=>{
                 self.cancel();
+                self.log.record("Search started");
                 let engine=SearchEngine::new(self.http.clone()).with_optional_sources(self.web_sources,std::env::var("MUSIXMATCH_API_KEY").ok());
                 let tx=self.result_tx.clone();
                 let ctx=ctx.clone();
@@ -87,11 +100,14 @@ impl Overlay{
         if self.media_rx.has_changed().unwrap_or(false){
             let event=self.media_rx.borrow_and_update().clone();
             let old=self.controller.search.generation();
+            let was_error=self.controller.media_error.is_some();
             let action=self.controller.observe(event);
+            if !was_error && self.controller.media_error.is_some(){self.log.record("Windows media unavailable; retrying");}
             if old!=self.controller.search.generation(){self.cancel();}
             self.dispatch(action,ctx);
         }
         while let Ok((request,report))=self.result_rx.try_recv(){
+            self.log.record(&format!("Search finished: {} candidates, {} provider errors",report.candidates.len(),report.errors.len()));
             let failure=report.failure_message(&Query::from_request(&request));
             let action=self.controller.search.complete(&request,&report.candidates,&failure);
             self.dispatch(action,ctx);
@@ -107,6 +123,7 @@ impl Overlay{
     }
 
     fn persist(&mut self){
+        self.geometry_dirty=false;
         self.controller.settings.set_appearance(&self.appearance);
         self.controller.settings.set_geometry(&self.geometry);
         self.controller.settings.set_optional_web_sources(self.web_sources);
@@ -120,7 +137,7 @@ impl Overlay{
             let response=ui.add_sized([width,24.0],egui::Label::new(RichText::new(title).strong()).truncate().sense(Sense::click_and_drag()));
             if response.drag_started(){ctx.send_viewport_cmd(ViewportCommand::StartDrag);}
             if ui.button("⚙").on_hover_text("Settings").clicked(){self.show_settings=!self.show_settings;}
-            if ui.button("−").on_hover_text("Minimize").clicked(){self.persist();ctx.send_viewport_cmd(ViewportCommand::Minimized(true));}
+            if ui.button("−").on_hover_text("Hide / minimize").clicked(){self.hide(ctx);}
             if ui.button("×").on_hover_text("Exit").clicked(){ctx.send_viewport_cmd(ViewportCommand::Close);}
         });
     }
@@ -212,6 +229,7 @@ impl Overlay{
             ui.add(egui::Slider::new(&mut self.appearance.opacity,30.0..=100.0).text("Opacity %"));
             ui.checkbox(&mut self.appearance.transparent,"Transparent lyrics");
             ui.checkbox(&mut self.appearance.autohide,"Auto-hide controls");
+            if ui.button("View local diagnostics").clicked(){self.show_log=true;}
             ui.checkbox(&mut self.web_sources,"Optional web sources (Megalobiz / Genius)");
             ui.small("Musixmatch is optional via MUSIXMATCH_API_KEY.");
             clear=ui.button("Clear Rust lyrics cache").clicked();
@@ -225,24 +243,60 @@ impl Overlay{
         }
     }
 
+    fn hide(&mut self,ctx:&egui::Context){
+        self.persist();
+        if self.tray.is_some(){self.hidden=true;ctx.send_viewport_cmd(ViewportCommand::Visible(false));}
+        else{ctx.send_viewport_cmd(ViewportCommand::Minimized(true));}
+    }
+
+    fn tray_events(&mut self,ctx:&egui::Context){
+        let event=self.tray.as_ref().and_then(tray::Tray::next);
+        match event{
+            Some(tray::Command::Show)=>{
+                self.hidden=false;
+                self.last_inside=Instant::now();
+                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
+            }
+            Some(tray::Command::Hide)=>self.hide(ctx),
+            Some(tray::Command::Exit)=>ctx.send_viewport_cmd(ViewportCommand::Close),
+            None=>{}
+        }
+    }
+
+    fn log_window(&mut self,ctx:&egui::Context){
+        let mut open=self.show_log;
+        egui::Window::new("Local diagnostics").open(&mut open).default_width(340.0).show(ctx,|ui|{
+            ui.small("Local only. Song names, lyrics and API keys are not recorded.");
+            egui::ScrollArea::vertical().max_height(200.0).show(ui,|ui|{
+                for line in self.log.lines(){ui.monospace(line);}
+            });
+        });
+        self.show_log=open;
+    }
+
     fn record_geometry(&mut self,ctx:&egui::Context){
+        if self.hidden{return;}
         if let Some(rect)=ctx.input(|i|i.viewport().inner_rect){
             if rect.width()>=300.0&&rect.height()>=220.0{
                 let next=Geometry{x:Some(rect.min.x.round() as i32),y:Some(rect.min.y.round() as i32),width:rect.width().round() as u32,height:rect.height().round() as u32};
-                if next!=self.geometry{self.geometry=next;}
+                if next!=self.geometry{self.geometry=next;self.geometry_dirty=true;}
             }
         }
-        if self.last_save.elapsed()>=Duration::from_secs(5){self.last_save=Instant::now();self.persist();}
+        if self.geometry_dirty && self.last_save.elapsed()>=Duration::from_secs(5){self.last_save=Instant::now();self.persist();}
     }
 }
 
 impl eframe::App for Overlay{
     fn update(&mut self,ctx:&egui::Context,_frame:&mut eframe::Frame){
+        self.tray_events(ctx);
         self.update_workers(ctx);
+        if self.hidden{ctx.request_repaint_after(Duration::from_millis(500));return;}
         let now=Instant::now();
         self.controller.search.tick(self.started.elapsed().as_secs_f64());
         if ctx.input(|i|i.pointer.hover_pos().is_some()){self.last_inside=now;}
-        let controls=!self.appearance.autohide||self.show_settings||self.last_inside.elapsed()<Duration::from_millis(1200);
+        let controls=!self.appearance.autohide||self.show_settings||self.show_log||self.last_inside.elapsed()<Duration::from_millis(1200);
         let p=theme::palette(&self.appearance.theme);
         let fill=if self.appearance.transparent{Color32::TRANSPARENT}else{theme::alpha(p.bg,self.appearance.opacity)};
         egui::CentralPanel::default().frame(egui::Frame::new().fill(fill).inner_margin(8)).show(ctx,|ui|{
@@ -261,6 +315,7 @@ impl eframe::App for Overlay{
             self.lyrics(ui,now);
         });
         if self.show_settings{self.settings_window(ctx);}
+        if self.show_log{self.log_window(ctx);}
         self.record_geometry(ctx);
         ctx.request_repaint_after(if self.controller.media.as_ref().is_some_and(|m|m.playing){Duration::from_millis(100)}else{Duration::from_millis(500)});
     }
@@ -268,6 +323,6 @@ impl eframe::App for Overlay{
     fn clear_color(&self,_:&egui::Visuals)->[f32;4]{[0.0;4]}
 
     fn on_exit(&mut self,_:Option<&eframe::glow::Context>){
-        self.cancel();self.media_worker.abort();self.persist();
+        self.cancel();self.media_worker.abort();self.persist();self.log.record("Application exited");
     }
 }

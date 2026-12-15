@@ -10,3 +10,4 @@ pub mod state;
 pub mod providers;
 pub mod media;
 pub mod controller;
+pub mod diagnostics;

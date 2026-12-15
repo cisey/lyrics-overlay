@@ -24,3 +24,6 @@ cargo run --manifest-path rust/Cargo.toml --bin lyrics-overlay --release
 ```
 
 A first overlay preview connects media detection, search workers, lyrics, offset controls and appearance settings. Uses separate %LOCALAPPDATA%/LyricsOverlayRust storage; legacy files are never overwritten. Not yet release-ready: tray, snapping, single instance, logs and actual Windows validation pending. No paid service required. Optional web sources can be enabled in settings; optional authorized Musixmatch API key via MUSIXMATCH_API_KEY.
+
+### Experimental Windows preview artifact
+After a successful Windows CI job, download `lyrics-overlay-rust-windows-preview` from the relevant GitHub Actions run (GitHub sign-in may be required). Extract and verify SHA256SUMS.txt. This is unsigned experimental software, not a production release. Tray Show/Hide/Exit, per-user Rust instance locking and current-session diagnostic viewer are included but await interactive validation. Diagnostics are local and rotate at 300 KiB. Python runs independently; no Python files are overwritten.

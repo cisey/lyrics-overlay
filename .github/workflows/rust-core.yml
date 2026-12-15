@@ -32,3 +32,20 @@ jobs:
         run: cargo +stable clippy --all-targets -- -D warnings
       - name: Release build
         run: cargo +stable build --release
+      - name: Package experimental Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force preview | Out-Null
+          Copy-Item target/release/lyrics-overlay.exe preview/
+          $hash = (Get-FileHash preview/lyrics-overlay.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  lyrics-overlay.exe" | Set-Content -Encoding ascii preview/SHA256SUMS.txt
+          "Experimental Rust preview. Not a signed release. Windows media/UI require manual verification. Commit: ${{ github.sha }}" | Set-Content -Encoding utf8 preview/README.txt
+      - name: Upload Windows preview
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lyrics-overlay-rust-windows-preview
+          path: rust/preview/
+          if-no-files-found: error
+          retention-days: 14

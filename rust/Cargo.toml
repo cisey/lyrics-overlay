@@ -28,6 +28,9 @@ windows = { version = "0.62.2", features = ["Foundation", "Media_Control"] }
 
 eframe = { version = "0.31.1", default-features = false, features = ["glow", "default_fonts"] }
 
+tray-icon = "0.19.2"
+fs2 = "0.4"
+
 [[bin]]
 name = "lyrics-overlay"
 path = "src/main.rs"

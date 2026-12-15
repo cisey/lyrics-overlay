@@ -5,7 +5,7 @@
 mod desktop;
 
 #[cfg(windows)]
-fn main() -> eframe::Result<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     desktop::run()
 }
 
