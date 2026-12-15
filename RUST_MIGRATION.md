@@ -55,3 +55,9 @@ Create a Windows x64 release artifact in GitHub Actions; no automatic publicatio
 - Added bounded 300-song cache, 60-second mismatch rejection, read-only legacy import, versioned Rust JSON and atomic replacement with explicit corrupt-file error.
 - First core CI run 49651815343: Linux tests, doc tests, Clippy and release build passed; Windows still running at time of writing. New modules not yet verified by CI.
 - Application integration, settings, providers, and native overlay remain pending. No benchmark, differential or coverage claims.
+
+### Settings and search state
+- First core CI run 49651815343 completed successfully on Windows and Linux (tests, doc tests, Clippy, release library build).
+- Added read-only legacy settings import, validated appearance/geometry, atomic persistence, unknown-field preservation and per-song offsets capped at 500 on update.
+- Added generation-tagged single-owner search state, cache/Auto/manual/long-track behavior, bounded alternatives, deduplicated deep search, stale/duplicate worker response protection and 8-second browsing return.
+- Added regression test source. New code not yet verified by CI; provider workers and native GUI are not connected. Click-to-sync UI, log, actual cancellation and Windows runtime acceptance remain pending. No benchmark or full parity claims.

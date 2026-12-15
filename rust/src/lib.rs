@@ -5,3 +5,5 @@ pub mod matching;
 pub mod playback;
 pub mod candidates;
 pub mod cache;
+pub mod settings;
+pub mod state;

@@ -188,7 +188,7 @@ pub fn choose(cands: &[Candidate], duration: f64, manual: bool) -> Option<(&Cand
         .map(|c| (c, plain_note(c)))
 }
 
-fn identity(c: &Candidate) -> (&str, &str, &str, u64, usize, usize, &str) {
+pub(crate) fn identity(c: &Candidate) -> (&str, &str, &str, u64, usize, usize, &str) {
     (&c.source, &c.name, &c.artist, c.duration as u64, c.synced.len(), c.plain_lines.len(),
         c.synced.first().map(|l| l.text.as_str())
             .or_else(|| c.plain_lines.first().map(String::as_str)).unwrap_or(""))
