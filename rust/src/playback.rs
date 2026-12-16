@@ -11,7 +11,11 @@ pub fn song_clock(position: f64, elapsed: f64, playing: bool) -> f64 {
 ///     use lyrics_overlay_core::playback::clamped_index;
 ///     assert_eq!(clamped_index(&[10.0, 20.0, 30.0], 25.0, 0), 1);
 pub fn clamped_index(times: &[f64], position: f64, scroll: isize) -> isize {
-    if times.is_empty() || position.is_nan() { return -1; }
+    if times.is_empty() || position.is_nan() {
+        return -1;
+    }
     let current = times.partition_point(|t| *t <= position) as isize - 1;
-    current.saturating_add(scroll).clamp(-1, times.len() as isize - 1)
+    current
+        .saturating_add(scroll)
+        .clamp(-1, times.len() as isize - 1)
 }

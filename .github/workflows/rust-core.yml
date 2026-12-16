@@ -20,29 +20,37 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
-      - name: Install stable Rust
-        run: rustup update stable
-      - name: Install lint and formatting tools
-        run: rustup component add clippy rustfmt --toolchain stable
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+      - name: Check Rust formatting
+        run: cargo +1.100.1 fmt --all -- --check
+      - name: Record dependency resolution and toolchain
+        run: |
+          rustc +1.100.1 -Vv
+          cargo +1.100.1 -V
+          cargo +1.100.1 metadata --locked --format-version 1 > dependency-metadata.json
+          cargo +1.100.1 tree --locked > dependency-tree.txt
       - name: Unit and integration tests
-        run: cargo +stable test --all-targets
+        run: cargo +1.100.1 test --locked --all-targets
       - name: Documentation tests
-        run: cargo +stable test --doc
+        run: cargo +1.100.1 test --locked --doc
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Python baseline and Rust differential fixtures
         run: python tests/compare_legacy.py
       - name: Clippy
-        run: cargo +stable clippy --all-targets -- -D warnings
+        run: cargo +1.100.1 clippy --locked --all-targets -- -D warnings
       - name: Release build
-        run: cargo +stable build --release
+        run: cargo +1.100.1 build --locked --release
       - name: Package experimental Windows executable
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force preview | Out-Null
           Copy-Item target/release/lyrics-overlay.exe preview/
+          Copy-Item Cargo.lock preview/
+          Copy-Item dependency-tree.txt preview/
           $hash = (Get-FileHash preview/lyrics-overlay.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  lyrics-overlay.exe" | Set-Content -Encoding ascii preview/SHA256SUMS.txt
           "Experimental Rust preview. Not a signed release. Windows media/UI require manual verification. Commit: ${{ github.sha }}" | Set-Content -Encoding utf8 preview/README.txt
@@ -52,6 +60,16 @@ jobs:
         with:
           name: lyrics-overlay-rust-windows-preview
           path: rust/preview/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload dependency evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-evidence-${{ matrix.os }}
+          path: |
+            rust/Cargo.lock
+            rust/dependency-metadata.json
+            rust/dependency-tree.txt
           if-no-files-found: error
           retention-days: 14
       - name: Offline core benchmark

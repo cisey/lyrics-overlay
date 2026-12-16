@@ -126,3 +126,5 @@ See [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md). LO-01/02 code fixes and regres
 LO-03: provider response shape checks and partial progress channel, bounded cancellation, partial failure UI, KuGou/Musixmatch retry. New regression tests; CI and live checks pending. See audit remediation ledger.
 
 Third corrective pass: deterministic bounded fallback, deep variant traversal, lyric fitting/full hover and formatting/lock preparation workflow. See AUDIT_REMEDIATION.md. Linux previous regression tests passed, Clippy issue corrected. Current CI pending.
+
+Locked/format baseline: imported CI-generated Cargo.lock and rustfmt sources from preparation run 49777169439, pinned Rust 1.100.1 and required formatting and locked checks. Added dependency evidence and RustSec workflow. New results pending.

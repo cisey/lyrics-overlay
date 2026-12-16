@@ -90,7 +90,7 @@ def main():
         lo=runpy.run_path(str(ROOT/"lyrics_overlay.pyw"),run_name="legacy_lyrics_fixture")
         cases=fixtures()
         expected=[evaluate(lo,c) for c in cases]
-        run=subprocess.run(["cargo","+stable","run","--quiet","--example","parity_probe"],cwd=RUST,input=json.dumps(cases),encoding="utf-8",stdout=subprocess.PIPE,check=True)
+        run=subprocess.run(["cargo","+1.100.1","run","--locked","--quiet","--example","parity_probe"],cwd=RUST,input=json.dumps(cases),encoding="utf-8",stdout=subprocess.PIPE,check=True)
         actual=json.loads(run.stdout)
         assert len(actual)==len(expected)
         errors=[]

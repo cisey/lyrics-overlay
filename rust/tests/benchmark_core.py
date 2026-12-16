@@ -21,7 +21,7 @@ def main():
         os.environ.update(HOME=home,USERPROFILE=home)
         lo=runpy.run_path(str(ROOT/"lyrics_overlay.pyw"),run_name="legacy_lyrics_bench")
         expected=[evaluate(lo,c) for c in cases]
-        command=["cargo","+stable","run","--release","--quiet","--example","parity_probe"]
+        command=["cargo","+1.100.1","run","--locked","--release","--quiet","--example","parity_probe"]
         def rust(args):
             result=subprocess.run(command+args,cwd=RUST,input=payload,encoding="utf-8",stdout=subprocess.PIPE,check=True)
             return json.loads(result.stdout)
@@ -45,7 +45,7 @@ def main():
             "machine":platform.machine(),
             "logical_cpus":os.cpu_count(),
             "python":sys.version,
-            "rust":subprocess.check_output(["rustc","+stable","--version"],text=True).strip(),
+            "rust":subprocess.check_output(["rustc","+1.100.1","--version"],text=True).strip(),
             "commit":os.getenv("GITHUB_SHA") or subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
             "fixtures":len(cases),
             "rounds_per_sample":rounds,

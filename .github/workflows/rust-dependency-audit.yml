@@ -1,0 +1,22 @@
+name: Rust dependency advisory audit
+on:
+  push:
+    branches: [rust-migration]
+    paths: ['rust/Cargo.lock', 'rust/Cargo.toml', '.github/workflows/rust-dependency-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Install RustSec audit tool
+        run: cargo +1.100.1 install cargo-audit --locked
+      - name: Check locked dependencies against RustSec
+        working-directory: rust
+        run: |
+          cargo audit --version
+          cargo audit --file Cargo.lock

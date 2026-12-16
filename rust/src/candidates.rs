@@ -92,7 +92,11 @@ pub fn is_exact(c: &Candidate, duration: f64, manual: bool) -> bool {
 }
 
 fn threshold(manual: bool) -> f64 {
-    if manual { MIN_SIM } else { STRONG_SIM }
+    if manual {
+        MIN_SIM
+    } else {
+        STRONG_SIM
+    }
 }
 
 fn fmt_time(value: f64) -> String {
@@ -101,7 +105,11 @@ fn fmt_time(value: f64) -> String {
 }
 
 fn mismatch(c: &Candidate, duration: f64) -> String {
-    format!("record {} vs video {} - click a line to sync", fmt_time(c.duration), fmt_time(duration))
+    format!(
+        "record {} vs video {} - click a line to sync",
+        fmt_time(c.duration),
+        fmt_time(duration)
+    )
 }
 
 fn plain_note(c: &Candidate) -> String {
@@ -126,7 +134,11 @@ pub fn describe(c: &Candidate, duration: f64, manual: bool) -> String {
     if duration_diff(c, duration) <= MAX_DURATION_DIFF {
         return mismatch(c, duration);
     }
-    format!("different length (record {} vs video {}) - may not match", fmt_time(c.duration), fmt_time(duration))
+    format!(
+        "different length (record {} vs video {}) - may not match",
+        fmt_time(c.duration),
+        fmt_time(duration)
+    )
 }
 
 fn class(c: &Candidate, duration: f64, manual: bool) -> u8 {
@@ -135,7 +147,10 @@ fn class(c: &Candidate, duration: f64, manual: bool) -> u8 {
     }
     if is_exact(c, duration, manual) {
         0
-    } else if c.verified && c.sim >= threshold(manual) && duration_diff(c, duration) <= MAX_DURATION_DIFF {
+    } else if c.verified
+        && c.sim >= threshold(manual)
+        && duration_diff(c, duration) <= MAX_DURATION_DIFF
+    {
         1
     } else if !c.verified || c.sim < STRONG_SIM {
         2
@@ -150,23 +165,29 @@ fn sim_bucket(c: &Candidate) -> f64 {
 }
 
 fn tie_break(a: &Candidate, b: &Candidate, duration: f64) -> Ordering {
-    sim_bucket(b).total_cmp(&sim_bucket(a))
+    sim_bucket(b)
+        .total_cmp(&sim_bucket(a))
         .then_with(|| duration_diff(a, duration).total_cmp(&duration_diff(b, duration)))
 }
 
 /// Comparison for the alternatives list; lower rank is better.
 pub fn rank_cmp(a: &Candidate, b: &Candidate, duration: f64, manual: bool) -> Ordering {
-    class(a, duration, manual).cmp(&class(b, duration, manual))
+    class(a, duration, manual)
+        .cmp(&class(b, duration, manual))
         .then_with(|| tie_break(a, b, duration))
 }
 
 /// Select a result using the legacy priority tiers.
 pub fn choose(cands: &[Candidate], duration: f64, manual: bool) -> Option<(&Candidate, String)> {
     let valid = || cands.iter().filter(|c| c.valid());
-    if let Some(best) = valid().filter(|c| c.verified && !c.synced.is_empty()).min_by(|a,b| {
-        (!is_exact(a, duration, manual)).cmp(&(!is_exact(b, duration, manual)))
-            .then_with(|| tie_break(a,b,duration))
-    }) {
+    if let Some(best) = valid()
+        .filter(|c| c.verified && !c.synced.is_empty())
+        .min_by(|a, b| {
+            (!is_exact(a, duration, manual))
+                .cmp(&(!is_exact(b, duration, manual)))
+                .then_with(|| tie_break(a, b, duration))
+        })
+    {
         if is_exact(best, duration, manual) {
             return Some((best, String::new()));
         }
@@ -175,30 +196,56 @@ pub fn choose(cands: &[Candidate], duration: f64, manual: bool) -> Option<(&Cand
         }
     }
     if let Some(loose) = valid().find(|c| {
-        !c.synced.is_empty() && if c.verified {
-            c.sim < STRONG_SIM && duration_diff(c, duration) <= DURATION_TOLERANCE
-        } else {
-            duration <= 0.0 || c.synced.last().is_some_and(|l| l.time <= duration + 30.0)
-        }
+        !c.synced.is_empty()
+            && if c.verified {
+                c.sim < STRONG_SIM && duration_diff(c, duration) <= DURATION_TOLERANCE
+            } else {
+                duration <= 0.0 || c.synced.last().is_some_and(|l| l.time <= duration + 30.0)
+            }
     }) {
         return Some((loose, WEAK_NOTE.into()));
     }
-    valid().filter(|c| !c.plain_lines.is_empty() && (!c.verified || c.sim >= threshold(manual)))
-        .min_by(|a,b| (!a.verified).cmp(&(!b.verified)).then_with(|| tie_break(a,b,duration)))
+    valid()
+        .filter(|c| !c.plain_lines.is_empty() && (!c.verified || c.sim >= threshold(manual)))
+        .min_by(|a, b| {
+            (!a.verified)
+                .cmp(&(!b.verified))
+                .then_with(|| tie_break(a, b, duration))
+        })
         .map(|c| (c, plain_note(c)))
 }
 
 pub(crate) fn identity(c: &Candidate) -> (&str, &str, &str, u64, usize, usize, &str) {
-    (&c.source, &c.name, &c.artist, c.duration as u64, c.synced.len(), c.plain_lines.len(),
-        c.synced.first().map(|l| l.text.as_str())
-            .or_else(|| c.plain_lines.first().map(String::as_str)).unwrap_or(""))
+    (
+        &c.source,
+        &c.name,
+        &c.artist,
+        c.duration as u64,
+        c.synced.len(),
+        c.plain_lines.len(),
+        c.synced
+            .first()
+            .map(|l| l.text.as_str())
+            .or_else(|| c.plain_lines.first().map(String::as_str))
+            .unwrap_or(""),
+    )
 }
 
 /// Keep the chosen result first, then unique alternatives in rank order.
-pub fn build_alts<'a>(first: Option<&'a Candidate>, cands: &'a [Candidate], duration: f64, manual: bool) -> Vec<(&'a Candidate, String)> {
+pub fn build_alts<'a>(
+    first: Option<&'a Candidate>,
+    cands: &'a [Candidate],
+    duration: f64,
+    manual: bool,
+) -> Vec<(&'a Candidate, String)> {
     let mut ordered: Vec<_> = cands.iter().filter(|c| c.valid()).collect();
-    ordered.sort_by(|a,b| rank_cmp(a,b,duration,manual));
+    ordered.sort_by(|a, b| rank_cmp(a, b, duration, manual));
     let mut seen = HashSet::new();
-    first.into_iter().chain(ordered).filter(|c| c.valid() && seen.insert(identity(c)))
-        .take(MAX_ALTS).map(|c| (c, describe(c,duration,manual))).collect()
+    first
+        .into_iter()
+        .chain(ordered)
+        .filter(|c| c.valid() && seen.insert(identity(c)))
+        .take(MAX_ALTS)
+        .map(|c| (c, describe(c, duration, manual)))
+        .collect()
 }

@@ -27,13 +27,17 @@ static META: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[[^\]]*\]$").unwr
 fn finalize(mut lines: Vec<Line>) -> Vec<Line> {
     lines.retain(|line| line.time.is_finite());
     lines.sort_by(|a, b| a.time.total_cmp(&b.time));
-    lines.into_iter().enumerate().filter_map(|(i, line)| {
-        if ZH.is_match(&line.text) || (i < 10 && EN.is_match(&line.text)) {
-            None
-        } else {
-            Some(line)
-        }
-    }).collect()
+    lines
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            if ZH.is_match(&line.text) || (i < 10 && EN.is_match(&line.text)) {
+                None
+            } else {
+                Some(line)
+            }
+        })
+        .collect()
 }
 
 /// Parse LRC, including repeated tags and the last offset header.
@@ -45,13 +49,21 @@ pub fn parse_lrc(text: &str) -> Vec<Line> {
     let mut offset = 0.0;
     for row in text.lines() {
         if let Some(m) = OFFSET.captures(row) {
-            offset = m[1].parse::<f64>().ok().filter(|x| x.is_finite()).unwrap_or(0.0) / 1000.0;
+            offset = m[1]
+                .parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite())
+                .unwrap_or(0.0)
+                / 1000.0;
             continue;
         }
         let content = BRACKET.replace_all(row, "").trim().to_owned();
         for tag in TAG.captures_iter(row) {
             if let (Ok(m), Ok(s)) = (tag[1].parse::<f64>(), tag[2].parse::<f64>()) {
-                lines.push(Line { time: m * 60.0 + s, text: content.clone() });
+                lines.push(Line {
+                    time: m * 60.0 + s,
+                    text: content.clone(),
+                });
             }
         }
     }
@@ -72,13 +84,18 @@ pub fn parse_synced(text: &str) -> Vec<Line> {
         if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(trimmed) {
             let mut lines = Vec::new();
             for item in items {
-                if !item.is_object() { continue; }
+                if !item.is_object() {
+                    continue;
+                }
                 let t = &item["time"];
                 let t = if t.is_object() { &t["total"] } else { t };
                 let time = t.as_f64().or_else(|| t.as_str()?.parse().ok());
                 if let Some(time) = time.filter(|t| t.is_finite()) {
                     let content = item["text"].as_str().unwrap_or("").trim().to_owned();
-                    lines.push(Line { time, text: content });
+                    lines.push(Line {
+                        time,
+                        text: content,
+                    });
                 }
             }
             if !lines.is_empty() {
@@ -91,8 +108,11 @@ pub fn parse_synced(text: &str) -> Vec<Line> {
 
 /// Remove blank lines and standalone metadata from unsynced lyrics.
 pub fn clean_plain(text: &str) -> Vec<String> {
-    text.lines().map(str::trim).filter(|s| !s.is_empty() && !META.is_match(s))
-        .map(str::to_owned).collect()
+    text.lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !META.is_match(s))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Spread unsynced lines over the duration, with the legacy lead/tail rules.

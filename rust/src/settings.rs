@@ -1,13 +1,28 @@
 //! Validated, forward-compatible settings and per-song synchronization offsets.
 use crate::cache::song_key;
 use serde_json::{Map, Value};
-use std::{fs::File, io::{self, BufReader, BufWriter, Write}, path::Path};
+use std::{
+    fs::File,
+    io::{self, BufReader, BufWriter, Write},
+    path::Path,
+};
 use tempfile::NamedTempFile;
 
 pub const MAX_OFFSETS: usize = 500;
-pub const THEMES: &[&str] = &["dark","amoled","midnight","blue","forest","sunset","neon","light","paper"];
-pub const COLORS: &[&str] = &["auto","yellow","orange","green","blue","pink","white","red"];
-pub const FONTS: &[&str] = &["Segoe UI","Calibri","Georgia","Verdana","Trebuchet MS","Consolas"];
+pub const THEMES: &[&str] = &[
+    "dark", "amoled", "midnight", "blue", "forest", "sunset", "neon", "light", "paper",
+];
+pub const COLORS: &[&str] = &[
+    "auto", "yellow", "orange", "green", "blue", "pink", "white", "red",
+];
+pub const FONTS: &[&str] = &[
+    "Segoe UI",
+    "Calibri",
+    "Georgia",
+    "Verdana",
+    "Trebuchet MS",
+    "Consolas",
+];
 
 /// Store unknown fields as well, so importing settings does not discard them.
 #[derive(Debug, Clone, Default)]
@@ -40,7 +55,9 @@ fn invalid(e: impl std::fmt::Display) -> io::Error {
 }
 
 fn number(v: &Value) -> Option<f64> {
-    v.as_f64().or_else(|| v.as_str()?.parse().ok()).filter(|v| v.is_finite())
+    v.as_f64()
+        .or_else(|| v.as_str()?.parse().ok())
+        .filter(|v| v.is_finite())
 }
 
 impl Settings {
@@ -62,7 +79,10 @@ impl Settings {
 
     /// Persist to a dedicated Rust settings path, preserving the original Python file.
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
         let mut temp = NamedTempFile::new_in(parent)?;
         {
             let mut writer = BufWriter::new(temp.as_file_mut());
@@ -75,12 +95,19 @@ impl Settings {
     }
 
     fn choice(&self, key: &str, allowed: &[&str], fallback: &str) -> String {
-        self.values.get(key).and_then(Value::as_str).filter(|s| allowed.contains(s))
-            .unwrap_or(fallback).to_owned()
+        self.values
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|s| allowed.contains(s))
+            .unwrap_or(fallback)
+            .to_owned()
     }
 
     fn bool_value(&self, key: &str, fallback: bool) -> bool {
-        self.values.get(key).and_then(Value::as_bool).unwrap_or(fallback)
+        self.values
+            .get(key)
+            .and_then(Value::as_bool)
+            .unwrap_or(fallback)
     }
 
     fn num(&self, key: &str, fallback: f64) -> f64 {
@@ -92,7 +119,8 @@ impl Settings {
     }
 
     pub fn set_optional_web_sources(&mut self, enabled: bool) {
-        self.values.insert("optional_web_sources".into(), Value::from(enabled));
+        self.values
+            .insert("optional_web_sources".into(), Value::from(enabled));
     }
 
     pub fn appearance(&self) -> Appearance {
@@ -100,23 +128,27 @@ impl Settings {
             theme: self.choice("theme", THEMES, "dark"),
             active_color: self.choice("active_color", COLORS, "yellow"),
             font: self.choice("font", FONTS, "Segoe UI"),
-            font_size: self.num("font_size",17.0).clamp(12.0,34.0) as u32,
-            opacity: self.num("opacity",93.0).clamp(30.0,100.0),
-            transparent: self.bool_value("transparent",false),
-            autohide: self.bool_value("autohide",true),
-            snap: self.bool_value("snap",true),
+            font_size: self.num("font_size", 17.0).clamp(12.0, 34.0) as u32,
+            opacity: self.num("opacity", 93.0).clamp(30.0, 100.0),
+            transparent: self.bool_value("transparent", false),
+            autohide: self.bool_value("autohide", true),
+            snap: self.bool_value("snap", true),
         }
     }
 
     pub fn geometry(&self) -> Geometry {
-        let pos = |key: &str| self.values.get(key).and_then(number)
-            .filter(|v| *v >= f64::from(i32::MIN) && *v <= f64::from(i32::MAX))
-            .map(|v| v as i32);
+        let pos = |key: &str| {
+            self.values
+                .get(key)
+                .and_then(number)
+                .filter(|v| *v >= f64::from(i32::MIN) && *v <= f64::from(i32::MAX))
+                .map(|v| v as i32)
+        };
         Geometry {
             x: pos("x"),
             y: pos("y"),
-            width: self.num("width",480.0).clamp(300.0,32768.0) as u32,
-            height: self.num("height",340.0).clamp(220.0,32768.0) as u32,
+            width: self.num("width", 480.0).clamp(300.0, 32768.0) as u32,
+            height: self.num("height", 340.0).clamp(220.0, 32768.0) as u32,
         }
     }
 
@@ -130,35 +162,55 @@ impl Settings {
             ("transparent", Value::from(value.transparent)),
             ("autohide", Value::from(value.autohide)),
             ("snap", Value::from(value.snap)),
-        ] { self.values.insert(key.into(), v); }
+        ] {
+            self.values.insert(key.into(), v);
+        }
     }
 
     pub fn set_geometry(&mut self, value: &Geometry) {
-        self.values.insert("x".into(), value.x.map(Value::from).unwrap_or(Value::Null));
-        self.values.insert("y".into(), value.y.map(Value::from).unwrap_or(Value::Null));
+        self.values
+            .insert("x".into(), value.x.map(Value::from).unwrap_or(Value::Null));
+        self.values
+            .insert("y".into(), value.y.map(Value::from).unwrap_or(Value::Null));
         self.values.insert("width".into(), Value::from(value.width));
-        self.values.insert("height".into(), Value::from(value.height));
+        self.values
+            .insert("height".into(), Value::from(value.height));
     }
 
     pub fn saved_offset(&self, title: &str, artist: &str) -> f64 {
-        self.values.get("offsets").and_then(Value::as_object)
-            .and_then(|m| m.get(&song_key(title,artist))).and_then(number).unwrap_or(0.0)
+        self.values
+            .get("offsets")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get(&song_key(title, artist)))
+            .and_then(number)
+            .unwrap_or(0.0)
     }
 
     /// Remember a nonzero offset, maintaining insertion order and a 500-song limit.
     pub fn remember_offset(&mut self, title: &str, artist: &str, value: f64) {
-        if title.is_empty() || !value.is_finite() { return; }
-        let offsets = self.values.entry("offsets").or_insert_with(|| Value::Object(Map::new()));
-        if !offsets.is_object() { *offsets = Value::Object(Map::new()); }
-        let map = offsets.as_object_mut().expect("offsets normalized to object");
-        let key = song_key(title,artist);
+        if title.is_empty() || !value.is_finite() {
+            return;
+        }
+        let offsets = self
+            .values
+            .entry("offsets")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !offsets.is_object() {
+            *offsets = Value::Object(Map::new());
+        }
+        let map = offsets
+            .as_object_mut()
+            .expect("offsets normalized to object");
+        let key = song_key(title, artist);
         map.shift_remove(&key);
         if value.abs() >= 0.05 {
             let rounded = format!("{value:.1}").parse::<f64>().unwrap_or(value);
             map.insert(key, Value::from(rounded));
         }
         while map.len() > MAX_OFFSETS {
-            if let Some(key) = map.keys().next().cloned() { map.shift_remove(&key); }
+            if let Some(key) = map.keys().next().cloned() {
+                map.shift_remove(&key);
+            }
         }
     }
 }
