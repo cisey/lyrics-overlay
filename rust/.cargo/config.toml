@@ -1,0 +1,3 @@
+# MSVC deterministic linker output; no post-build modification of the executable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/Brepro", "-C", "link-arg=/PDBALTPATH:%_PDB%"]

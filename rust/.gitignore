@@ -10,3 +10,6 @@ __pycache__/
 /windows-dependency-review.json
 /release-self-test.json
 /mutation-results.json
+
+/clean-rebuild-target/
+/clean-rebuild-evidence/

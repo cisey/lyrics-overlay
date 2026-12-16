@@ -2,7 +2,7 @@ name: Rust Windows clean rebuild comparison
 on:
   push:
     branches: [rust-migration]
-    paths: ['.github/workflows/rust-clean-rebuild.yml']
+    paths: ['.github/workflows/rust-clean-rebuild.yml', 'rust/.cargo/config.toml', 'rust/tools/compare_pe.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,9 @@ jobs:
           $evidence = Join-Path $PWD 'clean-rebuild-evidence'
           New-Item -ItemType Directory -Path $evidence | Out-Null
           $results = @()
+          Get-Content .cargo/config.toml
+          $first = Join-Path $evidence 'first.exe'
+          $second = Join-Path $evidence 'second.exe'
           foreach ($pass in 1,2) {
             if (Test-Path $env:CARGO_TARGET_DIR) {
               Remove-Item -LiteralPath $env:CARGO_TARGET_DIR -Recurse -Force
@@ -35,6 +38,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Clean build $pass failed" }
             $exe = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release/lyrics-overlay.exe'
             if (-not (Test-Path $exe -PathType Leaf)) { throw "Missing built EXE" }
+            if ($pass -eq 1) { Copy-Item -LiteralPath $exe -Destination $first }
+            else { Copy-Item -LiteralPath $exe -Destination $second }
             $results += [ordered]@{
               pass = $pass
               sha256 = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
@@ -58,12 +63,17 @@ jobs:
           }
           $report | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 (Join-Path $evidence 'rebuild.json')
           Get-Content (Join-Path $evidence 'rebuild.json')
-          if (-not $equal) { throw "Two clean builds differ" }
+          python tools/compare_pe.py $first $second (Join-Path $evidence 'pe-comparison.json')
+          $comparisonExit = $LASTEXITCODE
+          Remove-Item -LiteralPath $first,$second -Force
+          if ($comparisonExit -ne 0 -or -not $equal) { throw "Two clean builds differ or PE comparison failed" }
       - name: Upload comparison evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-clean-rebuild-evidence
-          path: rust/clean-rebuild-evidence/
+          path: |
+            rust/clean-rebuild-evidence/rebuild.json
+            rust/clean-rebuild-evidence/pe-comparison.json
           if-no-files-found: error
           retention-days: 14
