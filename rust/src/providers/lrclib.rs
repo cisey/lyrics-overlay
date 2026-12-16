@@ -1,5 +1,5 @@
 //! LRCLIB structured and free-text search.
-use super::{Http,HttpRequest,Provider,ProviderResult,Query,Track,items,num,string};
+use super::{Http,HttpRequest,Provider,ProviderResult,Query,Track,array_ok,items,num,string};
 use async_trait::async_trait;
 use std::collections::HashSet;
 
@@ -17,16 +17,16 @@ impl Provider for Lrclib {
             }
         }
         for query in q.queries.iter().take(4){requests.push(HttpRequest::get(url,&[("q",query)]));}
-        let(mut out,mut seen,mut ok,mut last)=(Vec::new(),HashSet::new(),false,None);
+        let(mut out,mut seen,mut last)=(Vec::new(),HashSet::new(),None);
         for request in requests{
             match http.json(request).await{
                 Ok(data)=>{
-                    ok=true;
+                    if !array_ok(&data){last=Some("invalid LRCLIB search response".into());continue;}
                     for row in items(&data){
                         let id=string(&row["id"]);
                         if !seen.insert(id.clone()) || row["instrumental"].as_bool()==Some(true){continue;}
                         if let Some(t)=Track::new(id,string(&row["trackName"]),string(&row["artistName"]),num(&row["duration"]),q){
-                            if let Some(c)=t.candidate(self.name(),&string(&row["syncedLyrics"]),&string(&row["plainLyrics"])){out.push(c);}
+                            if let Some(c)=t.candidate(self.name(),&string(&row["syncedLyrics"]),&string(&row["plainLyrics"])){q.add(&mut out,c);}
                         }
                     }
                 }
@@ -34,7 +34,6 @@ impl Provider for Lrclib {
             }
             if q.exact(&out){break;}
         }
-        if !ok {if let Some(e)=last{return Err(e);}}
-        Ok(out)
+        q.finish(self.name(),out,last)
     }
 }

@@ -35,7 +35,7 @@ pub fn run()->Result<(),Box<dyn std::error::Error>>{
         let controller=Controller{settings,cache,..Default::default()};
         let log=lyrics_overlay_core::diagnostics::Log::new(storage.log_path());
         let tray=tray::Tray::new(&cc.egui_ctx);
-        let mut app=Overlay{log,tray:tray.ok(),show_log:false,hidden:false,geometry_dirty:false,monitors:monitors::MonitorTracker::default(),controller,storage,appearance,fonts,web_sources,warning,runtime,http,media_rx,media_worker,result_tx,result_rx,search_worker:None,query:String::new(),show_settings:false,last_inside:Instant::now(),started:Instant::now(),geometry,last_save:Instant::now()};
+        let mut app=Overlay{log,tray:tray.ok(),provider_warning:String::new(),show_log:false,hidden:false,geometry_dirty:false,monitors:monitors::MonitorTracker::default(),controller,storage,appearance,fonts,web_sources,warning,runtime,http,media_rx,media_worker,result_tx,result_rx,search_worker:None,query:String::new(),show_settings:false,last_inside:Instant::now(),started:Instant::now(),geometry,last_save:Instant::now()};
         app.log.record("Rust preview started");
         if app.tray.is_none(){app.log.record("Tray unavailable; minimize remains available");}
         app.apply_style(&cc.egui_ctx);
@@ -58,6 +58,7 @@ struct Overlay{
     fonts:HashSet<String>,
     web_sources:bool,
     warning:String,
+    provider_warning:String,
     runtime:Runtime,
     http:Arc<ReqwestHttp>,
     media_rx:watch::Receiver<MediaEvent>,
@@ -86,6 +87,7 @@ impl Overlay{
             }
             Action::Search(request)=>{
                 self.cancel();
+                self.provider_warning.clear();
                 self.log.record("Search started");
                 let engine=SearchEngine::new(self.http.clone()).with_optional_sources(self.web_sources,std::env::var("MUSIXMATCH_API_KEY").ok());
                 let tx=self.result_tx.clone();
@@ -106,11 +108,15 @@ impl Overlay{
             let was_error=self.controller.media_error.is_some();
             let action=self.controller.observe(event);
             if !was_error && self.controller.media_error.is_some(){self.log.record("Windows media unavailable; retrying");}
-            if old!=self.controller.search.generation(){self.cancel();}
+            if old!=self.controller.search.generation(){self.cancel();self.provider_warning.clear();}
             self.dispatch(action,ctx);
         }
         while let Ok((request,report))=self.result_rx.try_recv(){
             self.log.record(&format!("Search finished: {} candidates, {} provider errors",report.candidates.len(),report.errors.len()));
+            if request.generation!=self.controller.search.generation(){continue;}
+            if !report.errors.is_empty(){
+                self.provider_warning=format!("Search incomplete: {}",report.errors.keys().cloned().collect::<Vec<_>>().join(", "));
+            }
             let failure=report.failure_message(&Query::from_request(&request));
             let action=self.controller.search.complete(&request,&report.candidates,&failure);
             self.dispatch(action,ctx);
@@ -317,6 +323,7 @@ impl eframe::App for Overlay{
                     });
                 });
                 if !self.controller.search.note.is_empty(){ui.small(&self.controller.search.note);}
+                if !self.provider_warning.is_empty(){ui.small(&self.provider_warning);}
                 if !self.warning.is_empty(){ui.small(&self.warning);}
             });
             self.lyrics(ui,now);

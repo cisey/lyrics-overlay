@@ -17,9 +17,12 @@ use crate::{candidates::{is_exact, Candidate, RawCandidate}, matching::{guess_pa
 use async_trait::async_trait;
 use serde_json::Value;
 use std::{collections::BTreeMap,sync::Arc,time::Duration};
-use tokio::{task::JoinSet,time::{timeout,Instant}};
+use tokio::{sync::mpsc,task::JoinSet,time::{timeout,Instant}};
 
 pub type ProviderResult = Result<Vec<Candidate>, String>;
+
+#[derive(Debug)]
+enum Progress { Candidate(Candidate), Error(&'static str,String) }
 
 #[derive(Debug, Clone)]
 pub struct Query {
@@ -29,6 +32,7 @@ pub struct Query {
     pub manual: Option<String>,
     pub deep: bool,
     tokens: Vec<(Vec<String>,Vec<String>)>,
+    progress: Option<mpsc::UnboundedSender<Progress>>,
 }
 
 impl Query {
@@ -47,7 +51,7 @@ impl Query {
             let tokens=pairs.iter().map(|(a,t)|(norm_tokens(a),norm_tokens(t))).collect();
             (pairs,queries,tokens)
         };
-        Self{pairs,queries,tokens,duration:request.song.duration,manual,deep:request.kind==SearchKind::Deep}
+        Self{pairs,queries,tokens,duration:request.song.duration,manual,deep:request.kind==SearchKind::Deep,progress:None}
     }
 
     pub fn score(&self,name:&str,artist:&str)->f64 {
@@ -57,6 +61,20 @@ impl Query {
 
     pub fn exact(&self,candidates:&[Candidate])->bool {
         candidates.iter().any(|c|is_exact(c,self.duration,self.manual.is_some()))
+    }
+
+    // Publish each accepted candidate before another request can block.
+    pub(crate) fn add(&self,out:&mut Vec<Candidate>,candidate:Candidate){
+        if let Some(tx)=&self.progress{let _=tx.send(Progress::Candidate(candidate.clone()));}
+        out.push(candidate);
+    }
+
+    pub(crate) fn finish(&self,name:&'static str,out:Vec<Candidate>,last:Option<String>)->ProviderResult{
+        if let Some(error)=last{
+            if out.is_empty(){return Err(error);}
+            if let Some(tx)=&self.progress{let _=tx.send(Progress::Error(name,error));}
+        }
+        Ok(out)
     }
 
     pub fn first_query(&self)->&str {self.queries.first().map_or("",String::as_str)}
@@ -78,19 +96,33 @@ pub struct SearchReport {
 impl SearchReport {
     fn record(&mut self,name:&str,result:ProviderResult){
         match result {
-            Ok(c)=>{self.counts.insert(name.into(),c.len());self.candidates.extend(c);}
+            Ok(c)=>{self.counts.insert(name.into(),c.len());for candidate in c{self.add(candidate);}}
             Err(e)=>{self.errors.insert(name.into(),e);}
+        }
+    }
+
+    fn add(&mut self,c:Candidate){
+        if !self.candidates.contains(&c){self.candidates.push(c);}
+    }
+    fn drain(&mut self,rx:&mut mpsc::UnboundedReceiver<Progress>){
+        while let Ok(event)=rx.try_recv(){
+            match event{
+                Progress::Candidate(c)=>self.add(c),
+                Progress::Error(name,e)=>{self.errors.insert(name.into(),e);}
+            }
         }
     }
 
     pub fn failure_message(&self,query:&Query)->String {
         let mut msg=if self.errors.contains_key("LRCLIB") && self.errors.len()>=2 {
             "Could not reach the lyrics services (check your internet)".into()
+        } else if self.candidates.is_empty() && !self.errors.is_empty(){
+            format!("Search incomplete (provider errors): «{}»",query.first_query())
         } else if self.candidates.is_empty() {
             format!("No lyrics found: «{}»",query.first_query())
         } else {format!("Found tracks but no usable lyrics: «{}»",query.first_query())};
         if !self.errors.is_empty() && !msg.starts_with("Could not reach"){
-            msg.push_str(&format!("\n({} unreachable)",self.errors.keys().cloned().collect::<Vec<_>>().join(", ")));
+            msg.push_str(&format!("\n({} incomplete)",self.errors.keys().cloned().collect::<Vec<_>>().join(", ")));
         }
         msg
     }
@@ -124,9 +156,13 @@ impl SearchEngine {
 
     pub async fn search(&self,query:&Query)->SearchReport {
         let mut report=SearchReport::default();
-        let primary=timeout(self.stage_timeout,self.primary.search(self.http.as_ref(),query)).await
+        let (tx,mut rx)=mpsc::unbounded_channel();
+        let mut query=query.clone();
+        query.progress=Some(tx);
+        let primary=timeout(self.stage_timeout,self.primary.search(self.http.as_ref(),&query)).await
             .unwrap_or_else(|_|Err("provider deadline exceeded".into()));
         report.record(self.primary.name(),primary);
+        report.drain(&mut rx);
         if !query.deep && query.exact(&report.candidates){return report;}
         let mut workers=JoinSet::new();
         for provider in &self.fallback {
@@ -140,6 +176,7 @@ impl SearchEngine {
                 Ok(Some(Err(_)))=>{report.errors.insert("worker".into(),"provider task failed".into());}
                 _=>break,
             }
+            report.drain(&mut rx);
             if !query.deep && query.exact(&report.candidates){break;}
         }
         if !workers.is_empty() && Instant::now()>=deadline {
@@ -150,6 +187,8 @@ impl SearchEngine {
             }
         }
         workers.abort_all();
+        while workers.join_next().await.is_some(){}
+        report.drain(&mut rx);
         report
     }
 }
@@ -160,6 +199,10 @@ pub(crate) fn string(v:&Value)->String {
 
 pub(crate) fn num(v:&Value)->f64 {
     v.as_f64().or_else(||v.as_str()?.parse().ok()).filter(|x|x.is_finite() && *x>=0.0).unwrap_or(0.0)
+}
+
+pub(crate) fn array_ok(v:&Value)->bool {
+    v.as_array().is_some_and(|rows|rows.iter().all(Value::is_object))
 }
 
 pub(crate) fn items(v:&Value)->impl Iterator<Item=&Value> {

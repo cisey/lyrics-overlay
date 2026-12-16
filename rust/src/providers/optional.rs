@@ -34,19 +34,22 @@ impl Provider for Musixmatch{
     async fn search(&self,http:&dyn Http,q:&Query)->ProviderResult{
         let mut out=Vec::new();
         let mut seen=HashSet::new();
+        let mut last=None;
         for query in q.queries.iter().take(2){
-            let data=http.json(HttpRequest::get("https://api.musixmatch.com/ws/1.1/track.search",&[("q",query),("page_size","3"),("f_has_subtitle","1"),("apikey",&self.api_key)])).await?;
-            for entry in items(&mxm_body(&data)?["track_list"]).take(3){
+            let data=match http.json(HttpRequest::get("https://api.musixmatch.com/ws/1.1/track.search",&[("q",query),("page_size","3"),("f_has_subtitle","1"),("apikey",&self.api_key)])).await{Ok(v)=>v,Err(e)=>{last=Some(e);continue;}};
+            let body=match mxm_body(&data){Ok(v)=>v,Err(e)=>{last=Some(e);continue;}};
+            if !body.is_null() && !super::array_ok(&body["track_list"]){last=Some("invalid Musixmatch track list".into());continue;}
+            for entry in items(&body["track_list"]).take(3){
                 let row=&entry["track"];
                 let Some(t)=Track::new(string(&row["track_id"]),string(&row["track_name"]),string(&row["artist_name"]),num(&row["track_length"]),q) else{continue};
                 if !seen.insert(t.id.clone()){continue;}
-                let data=http.json(HttpRequest::get("https://api.musixmatch.com/ws/1.1/track.subtitle.get",&[("track_id",&t.id),("subtitle_format","lrc"),("apikey",&self.api_key)])).await?;
-                let body=mxm_body(&data)?;
-                if let Some(c)=t.candidate(self.name(),&string(&body["subtitle"]["subtitle_body"]),""){out.push(c);}
+                let data=match http.json(HttpRequest::get("https://api.musixmatch.com/ws/1.1/track.subtitle.get",&[("track_id",&t.id),("subtitle_format","lrc"),("apikey",&self.api_key)])).await{Ok(v)=>v,Err(e)=>{last=Some(e);continue;}};
+                let body=match mxm_body(&data){Ok(v)=>v,Err(e)=>{last=Some(e);continue;}};
+                if let Some(c)=t.candidate(self.name(),&string(&body["subtitle"]["subtitle_body"]),""){q.add(&mut out,c);}
             }
             if q.exact(&out){break;}
         }
-        Ok(out)
+        q.finish(self.name(),out,last)
     }
 }
 
@@ -94,17 +97,15 @@ impl Provider for Megalobiz{
     fn name(&self)->&'static str{"Megalobiz"}
     async fn search(&self,http:&dyn Http,q:&Query)->ProviderResult{
         let mut last=None;
-        let mut ok=false;
         for query in q.queries.iter().take(2){
             let html=match http.text(HttpRequest::get("https://www.megalobiz.com/search/all",&[("qry",query),("searchButton.x","0"),("searchButton.y","0")])).await{
-                Ok(html)=>{ok=true;html},Err(e)=>{last=Some(e);continue}
+                Ok(html)=>html,Err(e)=>{last=Some(e);continue}
             };
             let Some(url)=mega_link(&html,query) else{continue};
             let html=match http.text(HttpRequest::get(&url,&[])).await{Ok(html)=>html,Err(e)=>{last=Some(e);continue}};
             if let Some(c)=mega_lyrics(&html,&url).and_then(|lrc|unverified(self.name(),&lrc,"")){return Ok(vec![c]);}
         }
-        if !ok{if let Some(e)=last{return Err(e);}}
-        Ok(vec![])
+        q.finish(self.name(),vec![],last)
     }
 }
 
@@ -134,8 +135,9 @@ impl Provider for Genius{
         let mut ok=false;
         for query in q.queries.iter().take(2){
             let data=match http.json(HttpRequest::get("https://genius.com/api/search/multi",&[("q",query),("per_page","5")])).await{
-                Ok(v)=>{ok=true;v},Err(e)=>{last=Some(e);continue}
+                Ok(v)=>v,Err(e)=>{last=Some(e);continue}
             };
+            if !super::array_ok(&data["response"]["sections"]){last=Some("invalid Genius search response".into());continue;}
             let Some(url)=genius_url(&data,q) else{continue};
             let html=match http.text(HttpRequest::get(&url,&[])).await{Ok(html)=>html,Err(e)=>{last=Some(e);continue}};
             if let Some(c)=unverified(self.name(),"",&genius_lyrics(&html)){return Ok(vec![c]);}

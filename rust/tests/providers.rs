@@ -85,3 +85,58 @@ async fn deadline_is_reported_without_blocking_other_providers(){
     assert!(report.errors.contains_key("Slow"));
     assert_eq!(report.candidates.len(),1);
 }
+
+struct Broken;
+#[async_trait]
+impl Http for Broken{
+    async fn json(&self,_:HttpRequest)->Result<Value,String>{Ok(json!({"unexpected":"schema"}))}
+}
+#[tokio::test]
+async fn malformed_success_is_not_an_empty_search(){
+    let engine=SearchEngine::new(Arc::new(Broken));
+    let q=query(SearchKind::Deep);
+    let report=engine.search(&q).await;
+    assert_eq!(report.errors.len(),4);
+    assert!(report.candidates.is_empty());
+    for p in ["LRCLIB","NetEase","KuGou","QQ Music"]{assert!(report.errors.contains_key(p));}
+    assert!(!report.failure_message(&q).starts_with("No lyrics found"));
+}
+struct Partial;
+#[async_trait]
+impl Http for Partial{
+    async fn json(&self,r:HttpRequest)->Result<Value,String>{
+        if r.query.iter().any(|(key,_)|key=="track_name"){
+            Ok(json!([{"id":1,"trackName":"Song","artistName":"Artist","duration":200,"plainLyrics":"One\nTwo\nThree\nFour"}]))
+        }else{
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            Err("late".into())
+        }
+    }
+}
+#[tokio::test]
+async fn partial_candidate_survives_primary_deadline(){
+    let engine=SearchEngine::with_providers(Arc::new(Partial),Arc::new(Lrclib),vec![],Duration::from_millis(50));
+    let report=engine.search(&query(SearchKind::Deep)).await;
+    assert!(report.errors.contains_key("LRCLIB"));
+    assert_eq!(report.candidates.len(),1);
+    assert_eq!(report.candidates[0].plain_lines.len(),4);
+}
+struct Retry;
+#[async_trait]
+impl Http for Retry{
+    async fn json(&self,r:HttpRequest)->Result<Value,String>{
+        if r.url.contains("mobilecdn"){
+            Ok(json!({"data":{"info":[{"hash":"abc","songname":"Song","singername":"Artist","duration":200}]}}))
+        }else if r.url.contains("kugou.com/search"){
+            Ok(json!({"candidates":[{"id":1,"accesskey":"a"},{"id":2,"accesskey":"b"}]}))
+        }else if r.query.iter().any(|(k,v)|k=="id"&&v=="1"){
+            Err("HTTP 503".into())
+        }else{Ok(json!({"content":STANDARD.encode(LRC)}))}
+    }
+}
+#[tokio::test]
+async fn kugou_tries_second_download_after_first_fails(){
+    let result=Kugou.search(&Retry,&query(SearchKind::Quick)).await.unwrap();
+    assert_eq!(result.len(),1);
+    assert_eq!(result[0].synced.len(),3);
+}

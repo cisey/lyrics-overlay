@@ -122,3 +122,5 @@ Create a Windows x64 release artifact in GitHub Actions; no automatic publicatio
 
 ### Independent audit remediation
 See [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md). LO-01/02 code fixes and regression tests, LO-04 origin restrictions and LO-10 write retry implemented; unverified until CI. Remaining findings explicitly open. No main merge.
+
+LO-03: provider response shape checks and partial progress channel, bounded cancellation, partial failure UI, KuGou/Musixmatch retry. New regression tests; CI and live checks pending. See audit remediation ledger.
