@@ -16,7 +16,7 @@ jobs:
       - name: Generate lock and format without pushing
         working-directory: rust
         run: |
-          cargo +1.100.1 generate-lockfile
+          if [ ! -f Cargo.lock ]; then cargo +1.100.1 generate-lockfile; fi
           cargo +1.100.1 fmt --all
           cargo +1.100.1 fmt --all -- --check
           cargo +1.100.1 metadata --locked --format-version 1 > dependency-metadata.json

@@ -477,6 +477,9 @@ impl Overlay {
                     "Search sends song title and artist to enabled third-party lyric services.",
                 );
                 clear = ui.button("Clear Rust lyrics cache").clicked();
+                if !self.storage.writable_settings || !self.storage.writable_cache {
+                    ui.small("Protected storage: changes are not saved to the affected file. Back up the original and restart after resolving the problem.");
+                }
                 if !self.warning.is_empty() {
                     ui.small(&self.warning);
                 }
@@ -556,7 +559,10 @@ impl Overlay {
                 }
             }
         }
-        if self.geometry_dirty && self.last_save.elapsed() >= Duration::from_secs(5) {
+        if self.geometry_dirty
+            && self.storage.writable_settings
+            && self.last_save.elapsed() >= Duration::from_secs(5)
+        {
             self.last_save = Instant::now();
             self.persist();
         }

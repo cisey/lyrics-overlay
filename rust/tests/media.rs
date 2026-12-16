@@ -209,3 +209,33 @@ fn imported_wrong_recording_is_never_reused_automatically() {
     assert!(!controller.search.from_cache);
     assert!(!controller.remember(&Action::Save(result("Unrelated Song", 200.0, true))));
 }
+
+#[test]
+fn duration_restart_preserves_only_same_manual_offset() {
+    let now = Instant::now();
+    let mut c = Controller::default();
+    let mut a = snapshot("A", 0.0, false, now);
+    a.song.duration = 0.0;
+    c.observe(MediaEvent::Session(a.clone()));
+    c.manual("B".into());
+    c.set_offset(3.5);
+    a.song.duration = 205.0;
+    let Action::Search(req) = c.observe(MediaEvent::Session(a.clone())) else {
+        panic!("expected duration restart");
+    };
+    assert_eq!(req.manual.as_deref(), Some("B"));
+    assert_eq!(c.search.offset, 3.5);
+    c.search.complete(&req, &[result("B", 205.0, true)], "");
+    assert_eq!(c.search.offset, 3.5);
+    assert_eq!(c.settings.saved_offset("A", "Artist"), 0.0);
+    c.manual("C".into());
+    assert_eq!(c.search.offset, 0.0);
+    c.set_offset(4.0);
+    c.auto();
+    assert_eq!(c.search.offset, 0.0);
+    c.manual("B".into());
+    c.set_offset(5.0);
+    c.observe(MediaEvent::Session(snapshot("Other", 0.0, false, now)));
+    assert_eq!(c.search.offset, 0.0);
+    assert!(c.search.manual.is_none());
+}

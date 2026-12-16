@@ -171,7 +171,17 @@ impl SearchState {
         settings: &Settings,
         cache: &Cache,
     ) -> Action {
-        self.start_inner(song, manual, force, true, settings, cache)
+        let preserve = manual.is_some()
+            && manual == self.manual
+            && self.song.as_ref().is_some_and(|old| {
+                old.title == song.title && old.artist == song.artist
+            });
+        let offset = self.offset;
+        let action = self.start_inner(song, manual, force, true, settings, cache);
+        if preserve {
+            self.set_offset(offset);
+        }
+        action
     }
 
     fn start_inner(

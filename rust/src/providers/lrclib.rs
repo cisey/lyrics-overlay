@@ -36,6 +36,15 @@ impl Provider for Lrclib {
                     }
                     for row in items(&data) {
                         let id = string(&row["id"]);
+                        if id.trim().is_empty()
+                            || !row["trackName"].as_str().is_some_and(|s| !s.trim().is_empty())
+                            || !row["artistName"].is_string()
+                            || !row["syncedLyrics"].is_null() && !row["syncedLyrics"].is_string()
+                            || !row["plainLyrics"].is_null() && !row["plainLyrics"].is_string()
+                        {
+                            last = Some("invalid LRCLIB track record".into());
+                            continue;
+                        }
                         if !seen.insert(id.clone()) || row["instrumental"].as_bool() == Some(true) {
                             continue;
                         }

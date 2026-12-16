@@ -99,14 +99,45 @@ impl Storage {
         if self.writable_settings {
             s.save(&self.settings)
         } else {
-            Ok(())
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "Settings not saved: protected storage; back up the original and restart after resolving the problem"))
         }
     }
     pub fn save_cache(&self, c: &Cache) -> io::Result<()> {
         if self.writable_cache {
             c.save(&self.cache)
         } else {
-            Ok(())
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "Cache not saved: protected storage; back up the original and restart after resolving the problem"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn protected_storage_reports_not_saved_and_preserves_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        let cache = dir.path().join("cache.json");
+        fs::write(&settings, b"{broken settings").unwrap();
+        fs::write(&cache, b"{broken cache").unwrap();
+        let storage = Storage {
+            settings: settings.clone(),
+            cache: cache.clone(),
+            writable_settings: false,
+            writable_cache: false,
+            ready: true,
+        };
+        assert_eq!(
+            storage.save_settings(&Settings::default()).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            storage.save_cache(&Cache::default()).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(fs::read(settings).unwrap(), b"{broken settings");
+        assert_eq!(fs::read(cache).unwrap(), b"{broken cache");
     }
 }

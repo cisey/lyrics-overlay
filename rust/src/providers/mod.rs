@@ -202,9 +202,7 @@ impl SearchReport {
     }
 
     pub fn failure_message(&self, query: &Query) -> String {
-        let mut msg = if self.errors.contains_key("LRCLIB") && self.errors.len() >= 2 {
-            "Could not reach the lyrics services (check your internet)".into()
-        } else if self.candidates.is_empty() && !self.errors.is_empty() {
+        let mut msg = if self.candidates.is_empty() && !self.errors.is_empty() {
             format!(
                 "Search incomplete (provider errors): «{}»",
                 query.first_query()
@@ -217,7 +215,7 @@ impl SearchReport {
                 query.first_query()
             )
         };
-        if !self.errors.is_empty() && !msg.starts_with("Could not reach") {
+        if !self.errors.is_empty() {
             msg.push_str(&format!(
                 "\n({} incomplete)",
                 self.errors.keys().cloned().collect::<Vec<_>>().join(", ")

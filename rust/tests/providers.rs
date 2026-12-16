@@ -266,3 +266,36 @@ async fn quick_fallback_selection_is_independent_of_completion_order() {
         assert_eq!(report.candidates[1].source, "Other");
     }
 }
+
+struct Rows(Result<Value, String>);
+#[async_trait]
+impl Http for Rows {
+    async fn json(&self, _: HttpRequest) -> Result<Value, String> {
+        self.0.clone()
+    }
+}
+
+#[tokio::test]
+async fn lrclib_distinguishes_empty_invalid_mixed_and_rate_limited_rows() {
+    let valid = json!({"id":1,"trackName":"Song","artistName":"Artist","duration":200,"syncedLyrics":LRC});
+    for (response, count, error) in [
+        (Ok(json!([])), 0, false),
+        (Ok(json!([{"id":1,"trackName":false}])), 0, true),
+        (Ok(json!([{"id":1,"trackName":false},valid.clone()])), 1, true),
+        (Err("HTTP 429".into()), 0, true),
+    ] {
+        let engine = SearchEngine::with_providers(
+            Arc::new(Rows(response)),
+            Arc::new(Lrclib),
+            vec![],
+            Duration::from_millis(200),
+        );
+        let q = query(SearchKind::Deep);
+        let report = engine.search(&q).await;
+        assert_eq!(report.candidates.len(), count);
+        assert_eq!(report.errors.contains_key("LRCLIB"), error);
+        if error {
+            assert!(!report.failure_message(&q).starts_with("No lyrics found"));
+        }
+    }
+}

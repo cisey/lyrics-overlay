@@ -215,20 +215,27 @@ pub fn choose(cands: &[Candidate], duration: f64, manual: bool) -> Option<(&Cand
         .map(|c| (c, plain_note(c)))
 }
 
-pub(crate) fn identity(c: &Candidate) -> (&str, &str, &str, u64, usize, usize, &str) {
-    (
-        &c.source,
-        &c.name,
-        &c.artist,
-        c.duration as u64,
-        c.synced.len(),
-        c.plain_lines.len(),
-        c.synced
-            .first()
-            .map(|l| l.text.as_str())
-            .or_else(|| c.plain_lines.first().map(String::as_str))
-            .unwrap_or(""),
-    )
+// Compare complete normalized payload, not just the first line and line counts.
+// Ignore ranking score, which can vary between queries for the same recording.
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) struct CandidateIdentity<'a> {
+    source: &'a str,
+    name: &'a str,
+    artist: &'a str,
+    duration: u64,
+    synced: Vec<(u64, &'a str)>,
+    plain: &'a [String],
+}
+
+pub(crate) fn identity(c: &Candidate) -> CandidateIdentity<'_> {
+    CandidateIdentity {
+        source: &c.source,
+        name: &c.name,
+        artist: &c.artist,
+        duration: c.duration.to_bits(),
+        synced: c.synced.iter().map(|l| (l.time.to_bits(), l.text.as_str())).collect(),
+        plain: &c.plain_lines,
+    }
 }
 
 /// Keep the chosen result first, then unique alternatives in rank order.

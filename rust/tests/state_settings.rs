@@ -167,3 +167,19 @@ fn next_does_not_skip_first_rejected_alternative() {
     assert!(matches!(s.next_result(), Action::Save(_)));
     assert_eq!(s.source, "First");
 }
+
+#[test]
+fn next_deep_keeps_same_metadata_with_different_timing() {
+    let mut s = SearchState::default();
+    let (settings, cache) = (Settings::default(), Cache::default());
+    let quick = request(s.start(song("Song", 200.0), None, false, &settings, &cache));
+    let first = cand("LRCLIB");
+    let mut second = first.clone();
+    second.synced[1].time = 2.5;
+    second.synced[1].text = "Different lyric".into();
+    s.complete(&quick, std::slice::from_ref(&first), "");
+    let deep = request(s.next_result());
+    s.complete(&deep, &[first, second.clone()], "");
+    assert_eq!(s.alternatives.len(), 2);
+    assert_eq!(s.lines, second.synced);
+}

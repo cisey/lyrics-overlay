@@ -124,3 +124,15 @@ fn legacy_import_is_read_only() {
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), json);
 }
+
+#[test]
+fn different_lyric_payloads_are_not_duplicates() {
+    let first = cand("LRCLIB", 0.95, 200.0, true, true);
+    let mut second = first.clone();
+    second.synced[1].time = 2.5;
+    second.synced[1].text = "Different lyric".into();
+    let candidates = [first.clone(), first.clone(), second.clone()];
+    let alternatives = build_alts(Some(&first), &candidates, 200.0, false);
+    assert_eq!(alternatives.len(), 2);
+    assert_eq!(alternatives[1].0, &second);
+}
