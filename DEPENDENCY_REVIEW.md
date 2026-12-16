@@ -11,3 +11,5 @@ Locked baseline d0ea5eb, cargo-audit 0.23.0, 451 packages, 1651 advisory records
 | RUSTSEC-2024-0429 | glib 0.18.5 | unsound | atk, cairo-rs, gdk, gdk-pixbuf, gio, gtk, libappindicator, pango | Patched >=0.20; confirm target graph before upgrading GTK stack. |
 
 Do not ignore any advisory. Full lock includes other target platforms; target-specific Windows evidence required before concluding a package is absent from shipped binary. Installation of cargo-audit also reported yanked packages in its own tool lock; distinguish from application lock. Audit tool now pinned 0.23.0, record advisory DB revision. No SBOM or full reproducibility claim yet. No paid services.
+
+Target-specific evidence added to the core workflow: Windows x64 normal/build dependency tree without dev dependencies. Classify each advisory using that exact resolved graph; no claim of absence before evidence. Full-lock audit remains separate and unchanged.

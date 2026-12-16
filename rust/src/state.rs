@@ -19,7 +19,14 @@ pub fn cache_matches(song: &Song, candidate: &Candidate) -> bool {
     let mut checked = candidate.clone();
     checked.sim = guess_pairs(&song.title, &song.artist)
         .iter()
-        .map(|(a, t)| pair_sim(&norm_tokens(a), &norm_tokens(t), &checked.name, &checked.artist))
+        .map(|(a, t)| {
+            pair_sim(
+                &norm_tokens(a),
+                &norm_tokens(t),
+                &checked.name,
+                &checked.artist,
+            )
+        })
         .fold(0.0, f64::max);
     checked.valid() && is_exact(&checked, song.duration, false)
 }

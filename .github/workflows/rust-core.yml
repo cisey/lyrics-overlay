@@ -30,6 +30,8 @@ jobs:
           cargo +1.100.1 -V
           cargo +1.100.1 metadata --locked --format-version 1 > dependency-metadata.json
           cargo +1.100.1 tree --locked > dependency-tree.txt
+          cargo +1.100.1 tree --locked --target x86_64-pc-windows-msvc --edges normal,build --prefix none > windows-dependency-tree.txt
+          python --version
       - name: Unit and integration tests
         run: cargo +1.100.1 test --locked --all-targets
       - name: Documentation tests
@@ -86,6 +88,7 @@ jobs:
             rust/Cargo.lock
             rust/dependency-metadata.json
             rust/dependency-tree.txt
+            rust/windows-dependency-tree.txt
           if-no-files-found: error
           retention-days: 14
       - name: Offline core benchmark

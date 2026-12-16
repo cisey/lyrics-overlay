@@ -100,7 +100,10 @@ pub fn run(output: &Path) -> io::Result<()> {
         "windows_gui_tested": false,
         "live_network_tested": false
     });
-    let mut file = OpenOptions::new().write(true).create_new(true).open(output)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)?;
     serde_json::to_writer_pretty(&mut file, &report)?;
     file.write_all(b"\n")?;
     file.sync_all()

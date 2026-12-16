@@ -29,3 +29,5 @@ Preparation run 49777169439 succeeded on 1d8a9f7 (35 exported files including Ca
 
 ### Release acceptance and cache revalidation
 Locked baseline CI 49778032961 Linux complete success, Windows formatting/test/Clippy success, release pending. 35 unit/integration + 3 doc + 12 Python + 78 differential. RustSec run 49778033014 exit 0 with four warnings explicitly recorded in [DEPENDENCY_REVIEW.md](DEPENDENCY_REVIEW.md). Added source-level revalidation of legacy/preview cache metadata against current automatic track, regression, offline EXE self-test (six checks) and PE/manifest/package validator before upload. These checks do not launch desktop UI or call live providers. Latest CI still pending. LO-06 physical work area/DPI, LO-07 target warning analysis, LO-08 live measurements and LO-10 disk error injection remain open.
+
+CI 49779608480 rejected three rustfmt differences in new files before tests. Applied the exact logged formatting corrections (main uses explicit ? then Ok to avoid needless wrapping). No check bypass. Added Windows-target normal/build tree artifact for advisory analysis. Latest source not yet verified.

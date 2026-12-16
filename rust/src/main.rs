@@ -14,9 +14,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if args.next().is_some() {
             return Err("unexpected self-test argument".into());
         }
-        return Ok(lyrics_overlay_core::self_test::run(
-            std::path::Path::new(&output),
-        )?);
+        lyrics_overlay_core::self_test::run(std::path::Path::new(&output))?;
+        return Ok(());
     }
     #[cfg(windows)]
     {
