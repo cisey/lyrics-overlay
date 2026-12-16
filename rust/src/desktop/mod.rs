@@ -225,10 +225,11 @@ impl Overlay {
         self.controller
             .settings
             .set_optional_web_sources(self.web_sources);
-        if let Err(e) = lyrics_overlay_core::settings::persist_with_retry_flag(
-            &mut self.geometry_dirty,
-            || self.storage.save_settings(&self.controller.settings),
-        ) {
+        if let Err(e) =
+            lyrics_overlay_core::settings::persist_with_retry_flag(&mut self.geometry_dirty, || {
+                self.storage.save_settings(&self.controller.settings)
+            })
+        {
             self.warning = format!("Settings: {e}");
         }
     }

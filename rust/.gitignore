@@ -3,3 +3,10 @@
 /benchmark-results.json
 /desktop-measurement*.json
 __pycache__/
+
+/dependency-metadata.json
+/dependency-tree.txt
+/windows-dependency-tree.txt
+/windows-dependency-review.json
+/release-self-test.json
+/mutation-results.json

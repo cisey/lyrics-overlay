@@ -1,15 +1,27 @@
 # Lyrics Overlay — Rust Windows deneme sürümü
 
-Bu belge bir test planıdır; işaretlenmemiş maddeler başarılı kabul edilmez. Python v1.6 ve main dalı korunur. Rust denemesi için ücretli hizmet veya Python kurulumu gerekmez.
+Bu belge bir test planıdır; işaretlenmemiş maddeler başarılı kabul edilmez. Mevcut Python sürümü ve main dalı korunur. Rust denemesi için ücretli hizmet veya Python kurulumu gerekmez.
 
 ## 1. İndirme
 
 1. [Rust dalı derlemelerini aç](https://github.com/cisey/lyrics-overlay/actions?query=branch%3Arust-migration).
-2. Windows işinin başarılı olduğu çalışmayı seç. Commit kimliğini not et.
+2. En güncel düzeltmeleri içeren, Windows işi ve EXE self-test adımı başarılı çalışmayı seç. Commit kimliğini not et. Eski paketler denetim düzeltmelerinin tamamını içermeyebilir.
 3. Artifacts bölümünden **lyrics-overlay-rust-windows-preview** paketini indir. GitHub oturumu gerekebilir. Paket yoksa henüz hazır değildir. Paketler 14 gün saklanır.
 4. ZIP'i yeni bir klasöre çıkar. İçindeki SHA256SUMS.txt değerini PowerShell'de `Get-FileHash .\lyrics-overlay.exe -Algorithm SHA256` ile karşılaştır. Aynı değer dosyanın bütünlüğünü doğrular; dijital imza yerine geçmez.
 5. Bu, imzasız deneysel bir sürümdür. Windows uyarısı veya güvenlik yazılımı engeli çıkarsa ayrıntıyı not et; güvenlik ayarlarını kapatma.
 6. İlk testi mevcut Python uygulaması kapalıyken yap. Rust uygulamasının dosyaları %LOCALAPPDATA%\LyricsOverlayRust altındadır. Python ayar/önbellek dosyaları yalnız okunur. Denemeyi kaldırmak için EXE ve Rust veri klasörü kullanılmadığı zaman silinebilir; Python dosyalarına dokunma.
+
+## 1.1 Çevrimdışı EXE kontrolü
+
+Yeni kabul paketinde release-self-test.json bulunmalıdır. İstersen EXE'nin kendisini PowerShell ile ayrıca sınayabilirsin (rapor dosyası önceden mevcut olmamalı):
+
+```powershell
+$p = Start-Process -FilePath .\lyrics-overlay.exe -ArgumentList @('--self-test', 'local-self-test.json') -Wait -PassThru
+$p.ExitCode
+Get-Content .\local-self-test.json
+```
+
+Çıkış kodu 0 ve status passed beklenir. Bu test pencereyi açmaz, ağ kullanmaz, gerçek kullanıcı ayarlarını değiştirmez. Spotify/YouTube veya arayüz kabul testi yerine geçmez.
 
 ## 2. Kısa kabul testi (önce bu)
 
@@ -33,7 +45,9 @@ Bir sorun görülürse Windows sürümü, oynatıcı, commit, adım ve beklenen/
 - [ ] Spotify ve tarayıcıda YouTube; medya oturumu değişimi ve kapanması.
 - [ ] Türkçe ve yabancı karakterler; senkronize / tahmini zamanlı / bulunamayan söz.
 - [ ] Arama sırasında şarkı değiştirme ve ağ kesintisi; sonradan tekrar bağlanma.
-- [ ] 600 saniye üstü video, Auto ile zorla arama.
+- [ ] 600 saniye üstü video, Auto ile zorla arama; süre ilk başta bilinmiyorsa sonradan geldiğinde yeniden değerlendirme.
+- [ ] A şarkısı çalarken B için manuel arama, ardından A'ya otomatik dönme; uygulamayı yeniden açınca A önbelleğinde B görünmemeli.
+- [ ] Önceden hatalı önbellek kullanılmışsa Rust cache temizle; Python verilerine dokunma.
 - [ ] ±0.5s / ±5s / Reset; satıra tıklama, fare tekerleği, 8 saniye dönüş.
 - [ ] Tüm dokuz tema, sekiz vurgu seçeneği, beş boyut, mevcut altı yazı tipi.
 - [ ] Şeffaf konturlu yazılar; küçük pencere ve uzun satırların okunabilirliği.
@@ -49,5 +63,5 @@ Aynı bilgisayarda Python ve Rust sürümlerini ayrı ayrı çalıştır. Aynı 
 
 ## 5. Yayın kapısı
 
-Windows derleme, birim ve belge testleri, Clippy ve diferansiyel testler başarılı olmalı. İndirilebilir paketin SHA-256 değeri doğrulanmalı. Kısa ve ayrıntılı kabul testlerinin sonuçları kayıt altına alınmalı; bilinen farklar açıkça belgelenmeli. Kullanıcı onayı olmadan main'e birleştirme ya da resmî sürüm yayınlama yok.
+Windows derleme, birim ve belge testleri, strict rustfmt/Clippy, kilitli bağımlılıklar, diferansiyel testler, mutasyon denetimi ve EXE self-test başarılı olmalı. RustSec uyarıları belgelenip değerlendirilmeli. İndirilebilir paketin SHA-256 değeri doğrulanmalı. Kısa ve ayrıntılı kabul testlerinin sonuçları kayıt altına alınmalı; bilinen farklar açıkça belgelenmeli. Kullanıcı onayı olmadan main'e birleştirme ya da resmî sürüm yayınlama yok.
 

@@ -13,3 +13,5 @@ Locked baseline d0ea5eb, cargo-audit 0.23.0, 451 packages, 1651 advisory records
 Do not ignore any advisory. Full lock includes other target platforms; target-specific Windows evidence required before concluding a package is absent from shipped binary. Installation of cargo-audit also reported yanked packages in its own tool lock; distinguish from application lock. Audit tool now pinned 0.23.0, record advisory DB revision. No SBOM or full reproducibility claim yet. No paid services.
 
 Target-specific evidence added to the core workflow: Windows x64 normal/build dependency tree without dev dependencies. Classify each advisory using that exact resolved graph; no claim of absence before evidence. Full-lock audit remains separate and unchanged.
+
+Core CI now emits `windows-dependency-review.json`, with exact package/version membership in the locked Windows normal/build graph. The report deliberately distinguishes target graph from exploitability, includes all four warnings, and checks that the graph actually contains the Windows GUI project. Full lock advisory audit still applies.
