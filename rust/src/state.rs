@@ -1,15 +1,28 @@
 //! Single-owner search state machine. Workers return generation-tagged responses.
 use crate::{
     cache::Cache,
-    candidates::{build_alts, choose, identity, Candidate},
+    candidates::{build_alts, choose, identity, is_exact, Candidate},
     lyrics::{estimate_times, Line},
-    matching::clean_title,
+    matching::{clean_title, guess_pairs, norm_tokens, pair_sim},
     settings::Settings,
 };
 use std::collections::HashSet;
 
 pub const MAX_DURATION: f64 = 600.0;
 pub const SCROLL_RETURN_SECONDS: f64 = 8.0;
+
+/// Revalidate stored metadata against the current automatic track, not a previous manual score.
+pub fn cache_matches(song: &Song, candidate: &Candidate) -> bool {
+    if song.title.is_empty() || song.duration <= 0.0 || candidate.duration <= 0.0 {
+        return false;
+    }
+    let mut checked = candidate.clone();
+    checked.sim = guess_pairs(&song.title, &song.artist)
+        .iter()
+        .map(|(a, t)| pair_sim(&norm_tokens(a), &norm_tokens(t), &checked.name, &checked.artist))
+        .fold(0.0, f64::max);
+    checked.valid() && is_exact(&checked, song.duration, false)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Song {
@@ -192,7 +205,10 @@ impl SearchState {
             return Action::None;
         }
         if self.manual.is_none() && !force && !bypass_cache && song.duration > 0.0 {
-            if let Some(c) = cache.get(&song.title, &song.artist, song.duration) {
+            if let Some(c) = cache
+                .get(&song.title, &song.artist, song.duration)
+                .filter(|c| cache_matches(&song, c))
+            {
                 self.show(c, String::new());
                 self.source = format!("Saved ({})", c.source);
                 self.alternatives.push((c.clone(), String::new()));

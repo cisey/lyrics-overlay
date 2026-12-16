@@ -14,9 +14,10 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install 1.100.1 --profile minimal
       - name: Install RustSec audit tool
-        run: cargo +1.100.1 install cargo-audit --locked
+        run: cargo +1.100.1 install cargo-audit --version 0.23.0 --locked
       - name: Check locked dependencies against RustSec
         working-directory: rust
         run: |
           cargo audit --version
           cargo audit --file Cargo.lock
+          git -C "$HOME/.cargo/advisory-db" rev-parse HEAD

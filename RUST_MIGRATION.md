@@ -128,3 +128,5 @@ LO-03: provider response shape checks and partial progress channel, bounded canc
 Third corrective pass: deterministic bounded fallback, deep variant traversal, lyric fitting/full hover and formatting/lock preparation workflow. See AUDIT_REMEDIATION.md. Linux previous regression tests passed, Clippy issue corrected. Current CI pending.
 
 Locked/format baseline: imported CI-generated Cargo.lock and rustfmt sources from preparation run 49777169439, pinned Rust 1.100.1 and required formatting and locked checks. Added dependency evidence and RustSec workflow. New results pending.
+
+Release acceptance pass: locked baseline succeeded on Linux and Windows test/lint; RustSec warnings recorded in DEPENDENCY_REVIEW.md. Added automatic cache metadata revalidation, offline executable self-test and package validation; results pending. Main untouched.

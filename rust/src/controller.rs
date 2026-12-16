@@ -1,10 +1,9 @@
 //! Connect media snapshots, search state, settings and cache without platform UI dependencies.
 use crate::{
     cache::Cache,
-    candidates::is_exact,
     media::{MediaEvent, MediaSnapshot},
     settings::Settings,
-    state::{Action, SearchState, Song},
+    state::{cache_matches, Action, SearchState, Song},
 };
 use std::time::Instant;
 
@@ -137,11 +136,7 @@ impl Controller {
             return false;
         }
         if let (Action::Save(candidate), Some(song)) = (action, &self.search.song) {
-            if song.title.is_empty()
-                || song.duration <= 0.0
-                || candidate.duration <= 0.0
-                || !is_exact(candidate, song.duration, false)
-            {
+            if !cache_matches(song, candidate) {
                 return false;
             }
             self.cache.put(&song.title, &song.artist, candidate.clone());

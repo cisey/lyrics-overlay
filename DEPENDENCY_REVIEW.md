@@ -1,0 +1,13 @@
+# Rust dependency advisory review
+
+Evidence: https://github.com/cisey/lyrics-overlay/actions/runs/49778033014/job/153353672878
+Locked baseline d0ea5eb, cargo-audit 0.23.0, 451 packages, 1651 advisory records. Exit 0; four allowed warnings, not zero findings.
+
+| Advisory | Package | Classification | Lockfile direct reverse dependencies | Decision |
+|---|---|---|---|---|
+| RUSTSEC-2025-0057 | fxhash 0.2.1 | unmaintained | selectors | Track scraper/selectors upgrade, no fixed version reported. |
+| RUSTSEC-2024-0370 | proc-macro-error 1.0.4 | unmaintained | glib-macros, gtk3-macros | Likely Linux-only GTK graph, confirm Windows target-specific tree. |
+| RUSTSEC-2026-0192 | ttf-parser 0.25.1 | unmaintained | owned_ttf_parser | Font parsing path, inspect compatible GUI upgrades; not a vulnerability clearance. |
+| RUSTSEC-2024-0429 | glib 0.18.5 | unsound | atk, cairo-rs, gdk, gdk-pixbuf, gio, gtk, libappindicator, pango | Patched >=0.20; confirm target graph before upgrading GTK stack. |
+
+Do not ignore any advisory. Full lock includes other target platforms; target-specific Windows evidence required before concluding a package is absent from shipped binary. Installation of cargo-audit also reported yanked packages in its own tool lock; distinguish from application lock. Audit tool now pinned 0.23.0, record advisory DB revision. No SBOM or full reproducibility claim yet. No paid services.

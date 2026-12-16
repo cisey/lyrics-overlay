@@ -186,3 +186,26 @@ fn automatic_cache_requires_known_duration_and_verified_recording() {
     assert!(c.remember(&action));
     assert!(c.cache.get("A", "Artist", 200.0).is_some());
 }
+
+#[test]
+fn imported_wrong_recording_is_never_reused_automatically() {
+    let now = Instant::now();
+    let mut controller = Controller::default();
+    controller.cache.put(
+        "Original Recording",
+        "Artist",
+        result("Unrelated Song", 200.0, true),
+    );
+    assert!(matches!(
+        controller.observe(MediaEvent::Session(snapshot(
+            "Original Recording",
+            0.0,
+            false,
+            now,
+        ))),
+        Action::Search(_)
+    ));
+    assert!(controller.search.lines.is_empty());
+    assert!(!controller.search.from_cache);
+    assert!(!controller.remember(&Action::Save(result("Unrelated Song", 200.0, true))));
+}

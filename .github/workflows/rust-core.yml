@@ -43,6 +43,18 @@ jobs:
         run: cargo +1.100.1 clippy --locked --all-targets -- -D warnings
       - name: Release build
         run: cargo +1.100.1 build --locked --release
+      - name: Execute release self-test on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $output = Join-Path $PWD 'release-self-test.json'
+          if (Test-Path $output) { throw "Unexpected pre-existing self-test output" }
+          $p = Start-Process -FilePath (Join-Path $PWD 'target/release/lyrics-overlay.exe') -ArgumentList @('--self-test', ('"' + $output + '"')) -PassThru
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "Release self-test timed out" }
+          if ($p.ExitCode -ne 0) { throw "Release self-test exit $($p.ExitCode)" }
+          $r = Get-Content -Raw $output | ConvertFrom-Json
+          if ($r.status -ne 'passed' -or $r.checks.Count -ne 6 -or $r.windows_gui_tested -ne $false -or $r.live_network_tested -ne $false) { throw "Unexpected self-test evidence" }
+          Get-Content -Raw $output
       - name: Package experimental Windows executable
         if: runner.os == 'Windows'
         shell: pwsh
@@ -50,10 +62,14 @@ jobs:
           New-Item -ItemType Directory -Force preview | Out-Null
           Copy-Item target/release/lyrics-overlay.exe preview/
           Copy-Item Cargo.lock preview/
+          Copy-Item release-self-test.json preview/
           Copy-Item dependency-tree.txt preview/
           $hash = (Get-FileHash preview/lyrics-overlay.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  lyrics-overlay.exe" | Set-Content -Encoding ascii preview/SHA256SUMS.txt
           "Experimental Rust preview. Not a signed release. Windows media/UI require manual verification. Commit: ${{ github.sha }}" | Set-Content -Encoding utf8 preview/README.txt
+      - name: Verify Windows preview manifest and PE
+        if: runner.os == 'Windows'
+        run: python tools/verify_preview.py
       - name: Upload Windows preview
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

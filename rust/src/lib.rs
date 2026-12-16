@@ -10,5 +10,6 @@ pub mod matching;
 pub mod media;
 pub mod playback;
 pub mod providers;
+pub mod self_test;
 pub mod settings;
 pub mod state;
