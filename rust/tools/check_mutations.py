@@ -22,7 +22,7 @@ MUTATIONS = [
         "late-duration", "src/controller.rs",
         "if revise {", "if revise && song.duration < 600.0 {",
         "media", "duration_arrival_invalidates_old_request_and_obeys_limit",
-        'assertion \x60left == right\x60 failed',
+        'assertion failed: c.search.message.contains("too long")',
     ),
     (
         "wrong-imported-cache", "src/state.rs",
