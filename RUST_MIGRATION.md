@@ -132,3 +132,5 @@ Locked/format baseline: imported CI-generated Cargo.lock and rustfmt sources fro
 Release acceptance pass: locked baseline succeeded on Linux and Windows test/lint; RustSec warnings recorded in DEPENDENCY_REVIEW.md. Added automatic cache metadata revalidation, offline executable self-test and package validation; results pending. Main untouched.
 
 Added real disk retry regression for LO-10 and independent targeted mutation workflow for LO-09. CI results pending. No main merge.
+
+347e5fa Windows/Linux core acceptance and same-runner clean rebuild passed. Full evidence, explicit limitations and second independent audit instructions: [SECOND_AUDIT_HANDOFF.md](SECOND_AUDIT_HANDOFF.md). No production approval or main merge.
