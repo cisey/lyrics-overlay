@@ -1,0 +1,42 @@
+name: Rust Windows license inventory
+on:
+  push:
+    branches: [rust-migration]
+    paths:
+      - '.github/workflows/rust-license-inventory.yml'
+      - 'tools/rust_license_inventory.py'
+      - 'tools/test_rust_license_inventory.py'
+      - 'rust/Cargo.lock'
+      - 'rust/Cargo.toml'
+      - 'LICENSE'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, observed CI revision
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Test inventory collector
+        run: python -m unittest discover -s tools -p test_rust_license_inventory.py -v
+      - name: Resolve locked Windows graph and collect declarations
+        run: |
+          cd rust
+          cargo +1.100.1 metadata --locked --filter-platform x86_64-pc-windows-msvc --format-version 1 > license-metadata.json
+          cargo +1.100.1 tree --locked --target x86_64-pc-windows-msvc --edges normal,build --prefix none > license-tree.txt
+          cd ..
+          python tools/rust_license_inventory.py rust/license-metadata.json rust/license-tree.txt rust-license-inventory
+          cp rust/license-tree.txt rust-license-inventory/dependency-tree.txt
+          cp rust/Cargo.lock rust-license-inventory/Cargo.lock
+          git rev-parse HEAD > rust-license-inventory/source-commit.txt
+          sha256sum rust/Cargo.lock > rust-license-inventory/lock-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-windows-license-inventory
+          path: rust-license-inventory/
+          if-no-files-found: error
+          retention-days: 14
