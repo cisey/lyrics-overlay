@@ -147,6 +147,7 @@ impl Overlay{
             let width=(ui.available_width()-94.0).max(32.0);
             let response=ui.add_sized([width,24.0],egui::Label::new(RichText::new(title).strong()).truncate().sense(Sense::click_and_drag()));
             if response.drag_started(){ctx.send_viewport_cmd(ViewportCommand::StartDrag);}
+            if response.secondary_clicked(){self.show_settings = !self.show_settings;}
             if ui.button("⚙").on_hover_text("Settings").clicked(){self.show_settings = !self.show_settings;}
             if ui.button("−").on_hover_text("Hide / minimize").clicked(){self.hide(ctx);}
             if ui.button("×").on_hover_text("Exit").clicked(){ctx.send_viewport_cmd(ViewportCommand::Close);}
@@ -204,7 +205,13 @@ impl Overlay{
             let row=egui::Rect::from_min_size(rect.min+egui::vec2(0.0,n as f32*row_height),egui::vec2(rect.width(),row_height));
             let color=if idx==active{theme::accent(&p,&self.appearance.active_color)}else if (idx-active).abs()==1{p.text}else{p.muted};
             let color=theme::alpha(color,self.appearance.opacity);
-            let galley=painter.layout(line.text.clone(),font.clone(),color,(row.width()-12.0).max(1.0));
+            let mut fitted=font.clone();
+            // Prefer keeping the active lyric readable; shrink wrapped lines to fit when possible.
+            let mut galley=painter.layout(line.text.clone(),fitted.clone(),color,(row.width()-12.0).max(1.0));
+            while galley.size().y>row.height()-2.0 && fitted.size>9.0{
+                fitted.size=(fitted.size-1.0).max(9.0);
+                galley=painter.layout(line.text.clone(),fitted.clone(),color,(row.width()-12.0).max(1.0));
+            }
             let pos=row.center()-galley.size()/2.0;
             let row_painter=painter.with_clip_rect(row);
             if self.appearance.transparent{
@@ -214,7 +221,9 @@ impl Overlay{
                 }
             }
             row_painter.galley(pos,galley,color);
-            if ui.interact(row,ui.id().with(("lyric",idx)),Sense::click()).clicked(){clicked=Some(idx as usize);}
+            let response=ui.interact(row,ui.id().with(("lyric",idx)),Sense::click());
+            if response.clicked(){clicked=Some(idx as usize);}
+            response.on_hover_text(&line.text);
         }
         if let Some(index)=clicked{self.controller.sync_line(index,now);self.persist();}
     }

@@ -1,0 +1,49 @@
+name: Prepare locked formatted Rust source
+on:
+  push:
+    branches: [rust-migration]
+    paths: ['.github/workflows/rust-preparation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install audited toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Generate lock and format without pushing
+        working-directory: rust
+        run: |
+          cargo +1.100.1 generate-lockfile
+          cargo +1.100.1 fmt --all
+          cargo +1.100.1 fmt --all -- --check
+          cargo +1.100.1 metadata --locked --format-version 1 > dependency-metadata.json
+      - name: Export exact prepared source
+        shell: bash
+        run: |
+          python - <<'PY'
+          import base64, hashlib, json, pathlib, subprocess
+          paths = [p for p in subprocess.check_output(['git','diff','--name-only'],text=True).splitlines() if p.startswith('rust/') and p.endswith('.rs')]
+          paths.append('rust/Cargo.lock')
+          for path in paths:
+              content=pathlib.Path(path).read_bytes()
+              encoded=base64.b64encode(content).decode()
+              print('PREP_FILE '+json.dumps({'path':path,'sha256':hashlib.sha256(content).hexdigest(),'length':len(content)}))
+              for i in range(0,len(encoded),4000):
+                  print('PREP_CHUNK '+encoded[i:i+4000])
+              print('PREP_END')
+          PY
+          git diff --stat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepared-rust-source
+          path: |
+            rust/Cargo.lock
+            rust/src/**/*.rs
+            rust/tests/**/*.rs
+            rust/examples/**/*.rs
+            rust/dependency-metadata.json
+          if-no-files-found: error
+          retention-days: 14

@@ -32,7 +32,7 @@ impl Provider for Lrclib {
                 }
                 Err(e)=>last=Some(e),
             }
-            if q.exact(&out){break;}
+            if !q.deep && q.exact(&out){break;}
         }
         q.finish(self.name(),out,last)
     }

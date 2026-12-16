@@ -17,3 +17,9 @@ Referans: Dot'un 43703ad46b denetimi. Üretim kabulü yok; main değiştirilmeye
 Bu committeki değişikliklerin CI sonucu henüz alınmadı. Önceki paketin gerçek Windows testi bekliyor. Eski preview cache içindeki manuel hatalı kayıtlar otomatik olarak tanınamaz; yeni temiz Rust profilinde test et veya Rust cache'i temizle. Python dosyalarına dokunma.
 
 LO-03 ikinci commit: önceki testler korunur; üç yeni regresyon (bozuk 200, deadline kısmi aday, KuGou ilk 503) eklenir. Gerçek endpoint hataları henüz doğrulanmadı; başarılı ikinci KuGou indirme kullanıcıya ilk başarısız denemeyi raporlamaz.
+
+### Third corrective pass
+- CI 49775968062 Linux passed unit/integration, docs and 78/78 differential fixtures, failed Clippy on leftover unnecessary mut in Genius. Removed unused flag, no suppression. Windows checks still pending at observation.
+- LO-05: primary exact shortcut retained; fallback now waits for bounded stage, final candidates ordered by existing quality class/bucket/duration, configured provider priority and deterministic metadata/text tie-break. Deep searches no longer stop adapter loops at first exact. Identical candidates deduplicated; regression reverses provider response delays. Deadline availability can still affect result set. Direct legacy candidate-ranking fixture expectations unchanged. Variant identity and cache uncertainty remain limitations.
+- LO-06: wrapped lyrics shrink to minimum 9 pt when needed; full text hover; restored titlebar right-click settings. Physical DPI/work-area test remains open.
+- LO-07/09: read-only preparation workflow produces Cargo.lock, rustfmt-ed source and dependency metadata on 1.100.1; no automatic commit. Next inspect results and commit exact prepared files, then require locked formatting checks. No security audit pass claimed.

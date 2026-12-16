@@ -140,3 +140,32 @@ async fn kugou_tries_second_download_after_first_fails(){
     assert_eq!(result.len(),1);
     assert_eq!(result[0].synced.len(),3);
 }
+
+struct Empty;
+#[async_trait]
+impl Provider for Empty {
+    fn name(&self)->&'static str{"Empty"}
+    async fn search(&self,_:&dyn Http,_:&Query)->ProviderResult{Ok(vec![])}
+}
+struct Timed{ name:&'static str,delay:u64 }
+#[async_trait]
+impl Provider for Timed {
+    fn name(&self)->&'static str{self.name}
+    async fn search(&self,_:&dyn Http,_:&Query)->ProviderResult{
+        tokio::time::sleep(Duration::from_millis(self.delay)).await;
+        Ok(vec![lyrics_overlay_core::candidates::Candidate::from_raw(
+            lyrics_overlay_core::candidates::RawCandidate{source:self.name,name:"Song",artist:"Artist",duration:200.0,sim:0.95,lrc:LRC,plain:"",verified:true}
+        ).unwrap()])
+    }
+}
+#[tokio::test]
+async fn quick_fallback_selection_is_independent_of_completion_order(){
+    for (a,b) in [(1,20),(20,1)]{
+        let engine=SearchEngine::with_providers(Arc::new(Mock::default()),Arc::new(Empty),
+            vec![Arc::new(Timed{name:"Preferred",delay:a}),Arc::new(Timed{name:"Other",delay:b})],Duration::from_millis(200));
+        let report=engine.search(&query(SearchKind::Quick)).await;
+        assert_eq!(report.candidates.len(),2);
+        assert_eq!(lyrics_overlay_core::candidates::choose(&report.candidates,200.0,false).unwrap().0.source,"Preferred");
+        assert_eq!(report.candidates[1].source,"Other");
+    }
+}

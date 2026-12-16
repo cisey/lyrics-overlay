@@ -47,7 +47,7 @@ impl Provider for Musixmatch{
                 let body=match mxm_body(&data){Ok(v)=>v,Err(e)=>{last=Some(e);continue;}};
                 if let Some(c)=t.candidate(self.name(),&string(&body["subtitle"]["subtitle_body"]),""){q.add(&mut out,c);}
             }
-            if q.exact(&out){break;}
+            if !q.deep && q.exact(&out){break;}
         }
         q.finish(self.name(),out,last)
     }
@@ -103,7 +103,8 @@ impl Provider for Megalobiz{
             };
             let Some(url)=mega_link(&html,query) else{continue};
             let html=match http.text(HttpRequest::get(&url,&[])).await{Ok(html)=>html,Err(e)=>{last=Some(e);continue}};
-            if let Some(c)=mega_lyrics(&html,&url).and_then(|lrc|unverified(self.name(),&lrc,"")){return Ok(vec![c]);}
+            if let Some(c)=mega_lyrics(&html,&url).and_then(|lrc|unverified(self.name(),&lrc,"")){return q.finish(self.name(),vec![c],last);}
+            last=Some("Megalobiz lyric markup missing or unusable".into());
         }
         q.finish(self.name(),vec![],last)
     }
@@ -132,7 +133,6 @@ impl Provider for Genius{
     fn name(&self)->&'static str{"Genius"}
     async fn search(&self,http:&dyn Http,q:&Query)->ProviderResult{
         let mut last=None;
-        let mut ok=false;
         for query in q.queries.iter().take(2){
             let data=match http.json(HttpRequest::get("https://genius.com/api/search/multi",&[("q",query),("per_page","5")])).await{
                 Ok(v)=>v,Err(e)=>{last=Some(e);continue}
@@ -140,9 +140,9 @@ impl Provider for Genius{
             if !super::array_ok(&data["response"]["sections"]){last=Some("invalid Genius search response".into());continue;}
             let Some(url)=genius_url(&data,q) else{continue};
             let html=match http.text(HttpRequest::get(&url,&[])).await{Ok(html)=>html,Err(e)=>{last=Some(e);continue}};
-            if let Some(c)=unverified(self.name(),"",&genius_lyrics(&html)){return Ok(vec![c]);}
+            if let Some(c)=unverified(self.name(),"",&genius_lyrics(&html)){return q.finish(self.name(),vec![c],last);}
+            last=Some("Genius lyric markup missing or unusable".into());
         }
-        if !ok{if let Some(e)=last{return Err(e);}}
-        Ok(vec![])
+        q.finish(self.name(),vec![],last)
     }
 }

@@ -13,7 +13,7 @@ pub use netease::Netease;
 pub use kugou::Kugou;
 pub use qq::QqMusic;
 
-use crate::{candidates::{is_exact, Candidate, RawCandidate}, matching::{guess_pairs,make_queries,norm_tokens,pair_sim,similarity}, state::{SearchKind,SearchRequest}};
+use crate::{candidates::{is_exact, rank_cmp, Candidate, RawCandidate}, matching::{guess_pairs,make_queries,norm_tokens,pair_sim,similarity}, state::{SearchKind,SearchRequest}};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::{collections::BTreeMap,sync::Arc,time::Duration};
@@ -65,8 +65,10 @@ impl Query {
 
     // Publish each accepted candidate before another request can block.
     pub(crate) fn add(&self,out:&mut Vec<Candidate>,candidate:Candidate){
-        if let Some(tx)=&self.progress{let _=tx.send(Progress::Candidate(candidate.clone()));}
-        out.push(candidate);
+        if !out.contains(&candidate){
+            if let Some(tx)=&self.progress{let _=tx.send(Progress::Candidate(candidate.clone()));}
+            out.push(candidate);
+        }
     }
 
     pub(crate) fn finish(&self,name:&'static str,out:Vec<Candidate>,last:Option<String>)->ProviderResult{
@@ -111,6 +113,23 @@ impl SearchReport {
                 Progress::Error(name,e)=>{self.errors.insert(name.into(),e);}
             }
         }
+    }
+
+    // Keep legacy quality tiers, but never let asynchronous completion order break ties.
+    fn order(&mut self,query:&Query,provider_order:&[&str]){
+        let priority=|c:&Candidate|provider_order.iter().position(|name|*name==c.source).unwrap_or(usize::MAX);
+        self.candidates.sort_by(|a,b|{
+            rank_cmp(a,b,query.duration,query.manual.is_some())
+                .then_with(||priority(a).cmp(&priority(b)))
+                .then_with(||a.source.cmp(&b.source))
+                .then_with(||a.name.cmp(&b.name))
+                .then_with(||a.artist.cmp(&b.artist))
+                .then_with(||a.duration.total_cmp(&b.duration))
+                .then_with(||b.sim.total_cmp(&a.sim))
+                .then_with(||a.verified.cmp(&b.verified))
+                .then_with(||a.synced.iter().map(|l|(&l.text,l.time.to_bits())).cmp(b.synced.iter().map(|l|(&l.text,l.time.to_bits()))))
+                .then_with(||a.plain_lines.cmp(&b.plain_lines))
+        });
     }
 
     pub fn failure_message(&self,query:&Query)->String {
@@ -163,7 +182,8 @@ impl SearchEngine {
             .unwrap_or_else(|_|Err("provider deadline exceeded".into()));
         report.record(self.primary.name(),primary);
         report.drain(&mut rx);
-        if !query.deep && query.exact(&report.candidates){return report;}
+        let provider_order:Vec<_>=std::iter::once(self.primary.name()).chain(self.fallback.iter().map(|p|p.name())).collect();
+        if !query.deep && query.exact(&report.candidates){report.order(&query,&provider_order);return report;}
         let mut workers=JoinSet::new();
         for provider in &self.fallback {
             let (provider,http,query)=(Arc::clone(provider),Arc::clone(&self.http),query.clone());
@@ -177,7 +197,7 @@ impl SearchEngine {
                 _=>break,
             }
             report.drain(&mut rx);
-            if !query.deep && query.exact(&report.candidates){break;}
+            // Wait for the bounded fallback stage, rather than choosing the fastest provider.
         }
         if !workers.is_empty() && Instant::now()>=deadline {
             for p in &self.fallback {
@@ -189,6 +209,7 @@ impl SearchEngine {
         workers.abort_all();
         while workers.join_next().await.is_some(){}
         report.drain(&mut rx);
+        report.order(&query,&provider_order);
         report
     }
 }
@@ -236,5 +257,5 @@ impl Track {
 pub(crate) fn sort_tracks(tracks:&mut [Track],duration:f64) {
     let diff=|t:&Track|if duration>0.0 && t.duration>0.0{(t.duration-duration).abs()}else{999.0};
     let bucket=|t:&Track|format!("{:.1}",t.sim).parse::<f64>().unwrap_or(0.0);
-    tracks.sort_by(|a,b|bucket(b).total_cmp(&bucket(a)).then_with(||diff(a).total_cmp(&diff(b))));
+    tracks.sort_by(|a,b|bucket(b).total_cmp(&bucket(a)).then_with(||diff(a).total_cmp(&diff(b))).then_with(||a.id.cmp(&b.id)));
 }
