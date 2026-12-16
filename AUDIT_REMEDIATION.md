@@ -71,3 +71,5 @@ Denetlenecek sabit kaynak commit: **347e5fa2c1b59f0dd6c81bbfa15038129a759102**. 
 
 ### Second independent audit corrective pass (LO-11–14)
 Independent report confirmed original LO-01/02 and LO-10 fixes, remaining LO-03/04/05/06/07/09 partial and LO-08 physical unverified. New LO-11: LRCLIB malformed row warning, retain valid mixed rows, distinguish 429 from empty; avoid generic internet diagnosis. LO-12: full timed/plain payload identity, preserve alternate timing and deep selection. LO-13: same manual query duration restart preserves transient offset only; new query/track/Auto clears it. LO-14: protected storage returns explicit not-saved error, no automatic retries while disabled, persistent settings warning and preservation test. New tests pending. Physical Windows still open. No test removal or main merge.
+
+CI 49796170301 rejected five files on strict rustfmt before unit tests; preparation 49796170249 produced formatted source. Imported exactly those five files, no lockfile change, no test changes. 49796170149 existing four mutation cases passed. Full rerun still required for LO-11–14.

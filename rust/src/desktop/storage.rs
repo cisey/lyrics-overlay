@@ -130,7 +130,10 @@ mod tests {
             ready: true,
         };
         assert_eq!(
-            storage.save_settings(&Settings::default()).unwrap_err().kind(),
+            storage
+                .save_settings(&Settings::default())
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::PermissionDenied
         );
         assert_eq!(

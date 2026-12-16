@@ -233,7 +233,11 @@ pub(crate) fn identity(c: &Candidate) -> CandidateIdentity<'_> {
         name: &c.name,
         artist: &c.artist,
         duration: c.duration.to_bits(),
-        synced: c.synced.iter().map(|l| (l.time.to_bits(), l.text.as_str())).collect(),
+        synced: c
+            .synced
+            .iter()
+            .map(|l| (l.time.to_bits(), l.text.as_str()))
+            .collect(),
         plain: &c.plain_lines,
     }
 }

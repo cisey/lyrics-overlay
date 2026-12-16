@@ -173,9 +173,10 @@ impl SearchState {
     ) -> Action {
         let preserve = manual.is_some()
             && manual == self.manual
-            && self.song.as_ref().is_some_and(|old| {
-                old.title == song.title && old.artist == song.artist
-            });
+            && self
+                .song
+                .as_ref()
+                .is_some_and(|old| old.title == song.title && old.artist == song.artist);
         let offset = self.offset;
         let action = self.start_inner(song, manual, force, true, settings, cache);
         if preserve {
