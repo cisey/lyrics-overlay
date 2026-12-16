@@ -46,3 +46,10 @@ Refactored package validation to explicit errors (not assertions disabled by Pyt
 - 49783167539 Linux (feb859e) passed all checks, 37 unit/integration plus 3 doc tests and 78/78 differential fixtures. Windows result pending at observation.
 - 49783667948 (127ac3c) again killed all four targeted mutants, CI success. Latest 04e6620 Linux package validator regression step passed; full release and Windows pending.
 - Added isolated Windows clean-rebuild workflow: same locked toolchain, source revision, runner, target path, explicit no incremental and commit epoch; remove entire build target before each pass, compare EXE bytes via SHA256 and length, record runner/compiler/lock evidence and fail on mismatch. This is same-runner reproducibility only; no result yet. Does not alter core test workflow or publish an EXE. A formal SBOM and actual runtime work-area/DPI checks remain open.
+
+### Verified platform and package evidence
+- Latest application commit 04e6620, run 49783973620 Linux job 153374131299: 38 unit/integration tests, 3 docs, 9 synthetic package tests, 12 Python and 78/78 differential; strict format/Clippy, release and benchmark all passed. Windows format, unit/integration and package regression steps passed; final Windows acceptance pending at observation.
+- Run 49783973590 at 04e6620 all four targeted mutations passed again (job 153374131136).
+- Windows target graph from Linux job 153374131299 (same result in 153373089432): fxhash 0.2.1 and ttf-parser 0.25.1 present; proc-macro-error 1.0.4 and glib 0.18.5 absent from normal/build graph. This is target resolution, not binary reachability.
+- Earlier source feb859e run 49783167539 Windows job 153371372963: release build, offline EXE self-test, PE/manifest verification and upload steps succeeded. This earlier package does not contain all current packaging/persistence changes; do not label as final candidate.
+- Clean rebuild run 49784458599 pending; physical GUI, provider and DPI tests remain open. No main merge.

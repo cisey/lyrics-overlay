@@ -17,3 +17,6 @@ Target-specific evidence added to the core workflow: Windows x64 normal/build de
 Core CI now emits `windows-dependency-review.json`, with exact package/version membership in the locked Windows normal/build graph. The report deliberately distinguishes target graph from exploitability, includes all four warnings, and checks that the graph actually contains the Windows GUI project. Full lock advisory audit still applies.
 
 Separate `rust-clean-rebuild.yml` compares two fully clean, locked Windows x64 release builds on the same runner and identical target path, records SHA256/size/toolchain/image/lock digest, fails if unequal. This is a narrow reproducibility check; it is not proof of cross-machine reproducibility, and no result is claimed yet. The full dependency metadata and target tree remain evidence, not a formal SBOM.
+
+### Observed Windows target graph
+Run 49783973620, job 153374131299: fxhash 0.2.1 and ttf-parser 0.25.1 present, proc-macro-error 1.0.4 and glib 0.18.5 absent. Independently repeated in 49783667929 job 153373089432. The two remaining warnings are unmaintained classifications, not known exploitable vulnerability claims. Do not suppress them or claim security clearance; reassess maintained compatible scraper/font alternatives before production. No dependency replacements made without testing. Clean rebuild 49784458599 pending.
