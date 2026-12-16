@@ -49,3 +49,66 @@ fn manual_and_click_sync(){
     assert_eq!(c.active_line(now),1);
     assert_eq!(c.settings.saved_offset("Song","Artist"),2.3);
 }
+
+fn result(name:&str,duration:f64,verified:bool)->lyrics_overlay_core::candidates::Candidate{
+    lyrics_overlay_core::candidates::Candidate{source:"Fixture".into(),name:name.into(),artist:"Artist".into(),duration,sim:0.95,verified,
+        synced:[1.0,2.0,3.0].into_iter().map(|time|Line{time,text:name.into()}).collect(),plain_lines:vec![]}
+}
+
+#[test]
+fn manual_result_and_offset_never_contaminate_automatic_cache(){
+    let now=Instant::now();
+    let mut c=Controller::default();
+    let a=snapshot("A",0.0,true,now);
+    c.observe(MediaEvent::Session(a.clone()));
+    let Action::Search(req)=c.manual("B".into()) else{panic!("manual search")};
+    let action=c.search.complete(&req,&[result("B",200.0,true)],"");
+    assert_eq!(c.search.lines[0].text,"B");
+    assert!(!c.remember(&action));
+    c.set_offset(2.5);
+    assert_eq!(c.settings.saved_offset("A","Artist"),0.0);
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("cache.json");
+    c.cache.save(&path).unwrap();
+    let mut restarted=Controller{cache:lyrics_overlay_core::cache::Cache::load(&path).unwrap(),..Default::default()};
+    assert!(matches!(restarted.observe(MediaEvent::Session(a)),Action::Search(_)));
+    assert!(restarted.search.lines.is_empty());
+}
+
+#[test]
+fn duration_arrival_invalidates_old_request_and_obeys_limit(){
+    let now=Instant::now();
+    let mut c=Controller::default();
+    let mut a=snapshot("Video",0.0,true,now);
+    a.song.duration=0.0;
+    let Action::Search(old)=c.observe(MediaEvent::Session(a.clone())) else{panic!("initial search")};
+    a.song.duration=700.0;
+    assert_eq!(c.observe(MediaEvent::Session(a.clone())),Action::None);
+    assert!(c.search.message.contains("too long"));
+    assert_eq!(c.search.song.as_ref().unwrap().duration,700.0);
+    assert_eq!(c.search.complete(&old,&[result("Video",200.0,true)],""),Action::None);
+    assert!(c.search.lines.is_empty());
+    let Action::Search(forced)=c.auto() else{panic!("force search")};
+    a.song.duration=701.0;
+    assert_eq!(c.observe(MediaEvent::Session(a.clone())),Action::None);
+    a.song.duration=760.0;
+    let Action::Search(new)=c.observe(MediaEvent::Session(a)) else{panic!("duration changed")};
+    assert_ne!(new.generation,forced.generation);
+    assert_eq!(new.song.duration,760.0);
+    assert!(c.search.forced());
+}
+
+#[test]
+fn automatic_cache_requires_known_duration_and_verified_recording(){
+    let now=Instant::now();
+    let mut c=Controller::default();
+    let a=snapshot("A",0.0,true,now);
+    let Action::Search(req)=c.observe(MediaEvent::Session(a)) else{panic!("search")};
+    let weak=result("A",200.0,false);
+    let good=result("A",200.0,true);
+    assert!(!c.remember(&Action::Save(weak)));
+    assert!(!c.remember(&Action::Save(result("A",0.0,true))));
+    let action=c.search.complete(&req,&[good],"");
+    assert!(c.remember(&action));
+    assert!(c.cache.get("A","Artist",200.0).is_some());
+}

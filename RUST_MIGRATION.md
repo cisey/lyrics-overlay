@@ -119,3 +119,6 @@ Create a Windows x64 release artifact in GitHub Actions; no automatic publicatio
 - Verified non-expired artifact 16934163053, lyrics-overlay-rust-windows-preview, ZIP size 4,992,637 bytes, expiration 2026-12-29 21:55:49 UTC. Download: https://github.com/cisey/lyrics-overlay/actions/runs/49655419398/artifacts/16934163053. Includes EXE and generated SHA256SUMS.txt; unsigned experimental preview, no clean Windows runtime validation. ZIP digest from CI: 8fb3bb11297e264c7f891bca396491608393417fce7f577d3b85adc606f7c766 (not the EXE digest).
 - Windows synthetic benchmark: Python median 0.05083609999996952 s, Rust 0.0135869 s, ratio 3.7415525248562598; raw artifact 16934873746. Linux results above. Same 78 fixtures x100 per sample, seven samples; does not establish desktop CPU/RAM or live network speedup.
 - Acceptance gate: user must test the EXE on their PC and explicitly approve before merging. Main verified unchanged at 5cf7e5d810c4881a4446b470895405194887f4a2. No further source changes until feedback unless separately requested.
+
+### Independent audit remediation
+See [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md). LO-01/02 code fixes and regression tests, LO-04 origin restrictions and LO-10 write retry implemented; unverified until CI. Remaining findings explicitly open. No main merge.

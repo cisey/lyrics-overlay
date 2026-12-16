@@ -31,11 +31,24 @@ pub trait Http:Send+Sync {
 
 pub struct ReqwestHttp {client:reqwest::Client}
 
+fn same_origin(first:&reqwest::Url,next:&reqwest::Url)->bool{
+    first.scheme()=="https" && next.scheme()=="https" &&
+        first.host_str()==next.host_str() &&
+        first.port_or_known_default()==next.port_or_known_default() &&
+        next.username().is_empty() && next.password().is_none()
+}
+
 impl ReqwestHttp {
     pub fn new()->Result<Self,reqwest::Error>{
         let client=reqwest::Client::builder()
             .user_agent("LyricsOverlay-Rust/0.1 (https://github.com/cisey/lyrics-overlay)")
-            .https_only(true).redirect(reqwest::redirect::Policy::limited(3))
+            .https_only(true).referer(false).redirect(reqwest::redirect::Policy::custom(|attempt|{
+                // Do not forward search metadata, explicit Referer, or key-bearing query to another origin.
+                let Some(first)=attempt.previous().first() else{return attempt.stop();};
+                if attempt.previous().len()>=3 || !same_origin(first,attempt.url()){
+                    attempt.stop()
+                }else{attempt.follow()}
+            }))
             .connect_timeout(Duration::from_secs(4)).timeout(Duration::from_secs(8)).build()?;
         Ok(Self{client})
     }
@@ -61,6 +74,7 @@ impl ReqwestHttp {
         if let Some(referer)=request.referer{builder=builder.header(reqwest::header::REFERER,referer);}
         let mut response=builder.send().await.map_err(|e|e.without_url().to_string())?
             .error_for_status().map_err(|e|e.without_url().to_string())?;
+        if response.status().is_redirection(){return Err("redirect refused".into());}
         if response.content_length().is_some_and(|n|n>MAX_BODY as u64){return Err("response too large".into());}
         let mut bytes=Vec::new();
         while let Some(chunk)=response.chunk().await.map_err(|e|e.without_url().to_string())?{
@@ -84,6 +98,15 @@ impl Http for ReqwestHttp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn redirect_origin_boundary(){
+        let url=|s:&str|reqwest::Url::parse(s).unwrap();
+        let base=url("https://api.musixmatch.com/search?apikey=fixture");
+        assert!(same_origin(&base,&url("https://api.musixmatch.com/next")));
+        assert!(!same_origin(&base,&url("https://example.org/next")));
+        assert!(!same_origin(&base,&url("http://api.musixmatch.com/next")));
+        assert!(!same_origin(&base,&url("https://api.musixmatch.com:8443/next")));
+    }
     #[test]
     fn json_and_jsonp(){
         assert_eq!(parse_json_body("\u{feff} {\"a\":1}").unwrap()["a"],1);

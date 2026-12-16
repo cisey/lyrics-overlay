@@ -80,8 +80,9 @@ impl Overlay{
         match action{
             Action::None=>{}
             Action::Save(candidate)=>{
-                self.controller.remember(&Action::Save(candidate));
-                if let Err(e)=self.storage.save_cache(&self.controller.cache){self.warning=format!("Cache: {e}");}
+                if self.controller.remember(&Action::Save(candidate)){
+                    if let Err(e)=self.storage.save_cache(&self.controller.cache){self.warning=format!("Cache: {e}");}
+                }
             }
             Action::Search(request)=>{
                 self.cancel();
@@ -125,11 +126,13 @@ impl Overlay{
     }
 
     fn persist(&mut self){
-        self.geometry_dirty=false;
         self.controller.settings.set_appearance(&self.appearance);
         self.controller.settings.set_geometry(&self.geometry);
         self.controller.settings.set_optional_web_sources(self.web_sources);
-        if let Err(e)=self.storage.save_settings(&self.controller.settings){self.warning=format!("Settings: {e}");}
+        match self.storage.save_settings(&self.controller.settings){
+            Ok(())=>self.geometry_dirty=false,
+            Err(e)=>{self.geometry_dirty=true;self.warning=format!("Settings: {e}");}
+        }
     }
 
     fn titlebar(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
@@ -235,6 +238,7 @@ impl Overlay{
             if ui.button("View local diagnostics").clicked(){self.show_log=true;}
             ui.checkbox(&mut self.web_sources,"Optional web sources (Megalobiz / Genius)");
             ui.small("Musixmatch is optional via MUSIXMATCH_API_KEY.");
+            ui.small("Search sends song title and artist to enabled third-party lyric services.");
             clear=ui.button("Clear Rust lyrics cache").clicked();
             if !self.warning.is_empty(){ui.small(&self.warning);}
         });

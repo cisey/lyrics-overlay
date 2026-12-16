@@ -1,5 +1,5 @@
 //! Connect media snapshots, search state, settings and cache without platform UI dependencies.
-use crate::{cache::Cache,media::{MediaEvent,MediaSnapshot},settings::Settings,state::{Action,SearchState,Song}};
+use crate::{cache::Cache,candidates::is_exact,media::{MediaEvent,MediaSnapshot},settings::Settings,state::{Action,SearchState,Song}};
 use std::time::Instant;
 
 #[derive(Debug,Default)]
@@ -22,6 +22,18 @@ impl Controller {
                 self.media=Some(snapshot);
                 if changed{
                     return self.search.start(song,None,false,&self.settings,&self.cache);
+                }
+                // Compare to the search's duration, not the previous jittery media sample.
+                let revise=self.search.song.as_ref().is_some_and(|old|{
+                    song.duration.is_finite() && song.duration>0.0 &&
+                    (old.duration<=0.0 || (song.duration-old.duration).abs()>25.0 ||
+                    ((old.duration>crate::state::MAX_DURATION)!=(song.duration>crate::state::MAX_DURATION)))
+                });
+                if revise{
+                    let manual=self.search.manual.clone();
+                    let force=self.search.forced();
+                    // Reassess candidates against the new duration, bypassing any old cache.
+                    return self.search.restart_duration(song,manual,force,&self.settings,&self.cache);
                 }
             }
             MediaEvent::NoSession=>{
@@ -61,8 +73,10 @@ impl Controller {
     pub fn set_offset(&mut self,offset:f64){
         if !offset.is_finite(){return;}
         self.search.set_offset(offset);
-        if let Some(song)=&self.search.song{
+        if self.search.manual.is_none() {
+            if let Some(song)=&self.search.song{
             self.settings.remember_offset(&song.title,&song.artist,self.search.offset);
+            }
         }
     }
 
@@ -76,9 +90,15 @@ impl Controller {
     }
 
     /// Apply a cache-write action locally; persistence is the UI owner's responsibility.
-    pub fn remember(&mut self,action:&Action){
+    pub fn remember(&mut self,action:&Action)->bool{
+        // A manual or weak selection is never an automatic recording identity.
+        if self.search.manual.is_some(){return false;}
         if let (Action::Save(candidate),Some(song))=(action,&self.search.song){
+            if song.title.is_empty() || song.duration<=0.0 || candidate.duration<=0.0 ||
+                !is_exact(candidate,song.duration,false){return false;}
             self.cache.put(&song.title,&song.artist,candidate.clone());
+            return true;
         }
+        false
     }
 }

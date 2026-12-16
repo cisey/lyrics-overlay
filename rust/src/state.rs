@@ -39,6 +39,7 @@ pub struct SearchState {
     pub alternatives: Vec<(Candidate,String)>,
     pub alt_index: usize,
     pub from_cache: bool,
+    force: bool,
     quick_running: bool,
     deep_running: bool,
     deep_done: bool,
@@ -50,7 +51,7 @@ impl Default for SearchState {
             generation: 0, song: None, manual: None, lines: vec![],
             message: "Waiting for music...".into(), source: String::new(), note: String::new(),
             offset: 0.0, scroll: 0, scroll_at: None, alternatives: vec![], alt_index: 0,
-            from_cache: false, quick_running: false, deep_running: false, deep_done: false,
+            from_cache: false, force: false, quick_running: false, deep_running: false, deep_done: false,
         }
     }
 }
@@ -66,6 +67,7 @@ pub enum Action {
 impl SearchState {
     /// Current search generation, for cancellation by the desktop owner.
     pub fn generation(&self) -> u64 { self.generation }
+    pub fn forced(&self) -> bool { self.force }
 
     /// Clear media and invalidate any pending searches.
     pub fn clear_media(&mut self) {
@@ -89,19 +91,27 @@ impl SearchState {
     }
 
     /// Invalidate every previous worker, reset view, then consult cache or start search.
-    pub fn start(&mut self, mut song: Song, manual: Option<String>, force: bool,
+    pub fn start(&mut self, song: Song, manual: Option<String>, force: bool,
         settings: &Settings, cache: &Cache) -> Action {
+        self.start_inner(song,manual,force,false,settings,cache)
+    }
+
+    pub fn restart_duration(&mut self,song:Song,manual:Option<String>,force:bool,settings:&Settings,cache:&Cache)->Action{
+        self.start_inner(song,manual,force,true,settings,cache)
+    }
+
+    fn start_inner(&mut self,mut song:Song,manual:Option<String>,force:bool,bypass_cache:bool,settings:&Settings,cache:&Cache)->Action{
         let generation = self.generation.wrapping_add(1);
         if !song.duration.is_finite() || song.duration < 0.0 { song.duration = 0.0; }
         let manual = manual.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-        let offset = settings.saved_offset(&song.title,&song.artist);
-        *self = Self { generation, song:Some(song.clone()), manual, offset, ..Self::default() };
+        let offset = if manual.is_some(){0.0}else{settings.saved_offset(&song.title,&song.artist)};
+        *self = Self { generation, song:Some(song.clone()), manual, offset, force, ..Self::default() };
         if self.manual.is_none() && !force && song.duration > MAX_DURATION {
             self.message = "Doesn't look like a song (video too long - click Auto to search anyway)".into();
             return Action::None;
         }
         if self.manual.is_none() && clean_title(&song.title).is_empty() { return Action::None; }
-        if self.manual.is_none() && !force {
+        if self.manual.is_none() && !force && !bypass_cache && song.duration>0.0 {
             if let Some(c) = cache.get(&song.title,&song.artist,song.duration) {
                 self.show(c,String::new());
                 self.source = format!("Saved ({})",c.source);
