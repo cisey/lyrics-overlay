@@ -1,4 +1,5 @@
 """Validate the actual staged Windows preview before upload; no GUI claims."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -6,7 +7,7 @@ import struct
 
 EXPECTED = {
     "lyrics-overlay.exe", "SHA256SUMS.txt", "README.txt",
-    "Cargo.lock", "dependency-tree.txt", "release-self-test.json",
+    "Cargo.lock", "dependency-tree.txt", "release-self-test.json", "LICENSE",
 }
 CHECKS = {
     "lrc", "duration-generation", "stale-response", "playback-index",
@@ -19,7 +20,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify(root):
+def verify(root, built_exe=None, rebuild_report=None):
     preview = root / "preview"
     require({p.name for p in preview.iterdir()} == EXPECTED, "unexpected package contents")
     require(all(p.is_file() and not p.is_symlink() for p in preview.iterdir()),
@@ -36,11 +37,20 @@ def verify(root):
     digest = hashlib.sha256(exe).hexdigest()
     require((preview / "SHA256SUMS.txt").read_text().strip() ==
             f"{digest}  lyrics-overlay.exe", "EXE digest mismatch")
-    require(exe == (root / "target/release/lyrics-overlay.exe").read_bytes(),
+    built_exe = built_exe or root / "target/release/lyrics-overlay.exe"
+    require(exe == built_exe.read_bytes(),
             "staged EXE differs from built executable")
     for name in ("Cargo.lock", "dependency-tree.txt", "release-self-test.json"):
         require((preview / name).read_bytes() == (root / name).read_bytes(),
                 f"{name} differs from original evidence")
+    require((preview / "LICENSE").read_bytes() == (root.parent / "LICENSE").read_bytes(),
+            "project license differs from source")
+    if rebuild_report is not None:
+        evidence = json.loads(rebuild_report.read_text(encoding="utf-8-sig"))
+        require(evidence["identical"] is True and len(evidence["results"]) == 2,
+                "clean rebuild did not pass")
+        require(all(row["sha256"] == digest and row["bytes"] == len(exe)
+                    for row in evidence["results"]), "preview differs from clean rebuild")
     report = json.loads((preview / "release-self-test.json").read_text())
     require(report["status"] == "passed", "self-test failed")
     require(report["mode"] == "offline-core", "incorrect self-test mode")
@@ -53,4 +63,8 @@ def verify(root):
 
 
 if __name__ == "__main__":
-    verify(Path(__file__).resolve().parents[1])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--built-exe", type=Path)
+    parser.add_argument("--rebuild-report", type=Path)
+    args = parser.parse_args()
+    verify(Path(__file__).resolve().parents[1], args.built_exe, args.rebuild_report)

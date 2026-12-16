@@ -38,12 +38,55 @@ MUTATIONS = [
         "providers", "malformed_success_is_not_an_empty_search",
         'assertion \x60left == right\x60 failed',
     ),
+    (
+        "manual-offset-leak", "src/controller.rs",
+        "if self.search.manual.is_none() {",
+        "if self.search.manual.is_none() || self.search.manual.is_some() {",
+        "media", "manual_result_and_offset_never_contaminate_automatic_cache",
+        "left: 2.5",
+    ),
+    (
+        "lost-partial-candidate", "src/providers/mod.rs",
+        "let _ = tx.send(Progress::Candidate(candidate.clone()));",
+        "let _ = tx;",
+        "providers", "partial_candidate_survives_primary_deadline",
+        "left: 0",
+    ),
+    (
+        "lost-dirty-flag", "src/settings.rs",
+        "*dirty = result.is_err();",
+        "*dirty = false;",
+        "lib", "settings::retry_tests::failed_write_preserves_dirty_state_and_retries_without_touching_legacy",
+        "assertion failed: dirty",
+    ),
+    (
+        "invalid-track-record", "src/providers/lrclib.rs",
+        'last = Some("invalid LRCLIB track record".into());',
+        'last = None;',
+        "providers", "lrclib_distinguishes_empty_invalid_mixed_and_rate_limited_rows",
+        "left: false",
+    ),
+    (
+        "collapsed-alternative-timing", "src/candidates.rs",
+        ".map(|l| (l.time.to_bits(), l.text.as_str()))",
+        '.map(|_| (0, ""))',
+        "candidates_cache", "different_lyric_payloads_are_not_duplicates",
+        "left: 1",
+    ),
+    (
+        "lost-manual-offset", "src/state.rs",
+        "self.set_offset(offset);",
+        "self.set_offset(0.0);",
+        "media", "duration_restart_preserves_only_same_manual_offset",
+        "left: 0.0",
+    ),
 ]
 
 def execute(root, target, suite, name):
+    target_args = ["--lib"] if suite == "lib" else ["--test", suite]
     return subprocess.run(
         ["cargo", "+1.100.1", "test", "--locked", "--target-dir", str(target),
-         "--test", suite, name, "--", "--exact", "--nocapture"],
+         *target_args, name, "--", "--exact", "--nocapture"],
         cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         encoding="utf-8", errors="replace", timeout=600, check=False,
     )

@@ -65,3 +65,7 @@ Aynı bilgisayarda Python ve Rust sürümlerini ayrı ayrı çalıştır. Aynı 
 
 Windows derleme, birim ve belge testleri, strict rustfmt/Clippy, kilitli bağımlılıklar, diferansiyel testler, mutasyon denetimi ve EXE self-test başarılı olmalı. RustSec uyarıları belgelenip değerlendirilmeli. İndirilebilir paketin SHA-256 değeri doğrulanmalı. Kısa ve ayrıntılı kabul testlerinin sonuçları kayıt altına alınmalı; bilinen farklar açıkça belgelenmeli. Kullanıcı onayı olmadan main'e birleştirme ya da resmî sürüm yayınlama yok.
 
+
+## Temiz derleme ile eşleştirilmiş paket
+
+Yeni iş akışında `lyrics-overlay-rust-windows-clean-verified-preview` artifact'i ancak iki ham EXE eşit, aynı EXE'nin self-test'i başarılı ve paket özeti iki clean build ile eşleşirse yüklenir. Bu aynı runner ve aynı hedef yolunda eşitliktir; farklı bilgisayarların eşit EXE üreteceği anlamına gelmez. Mevcut normal core preview ayrı bir kanıttır. Yeni paketler proje LICENSE dosyasını içerir; üçüncü taraf bildirimleri ve formal SBOM tamamlanmış sayılmaz.

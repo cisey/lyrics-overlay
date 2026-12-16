@@ -15,9 +15,11 @@ class PreviewValidatorTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name) / "rust"
         self.preview = self.root / "preview"
-        self.preview.mkdir()
+        self.preview.mkdir(parents=True)
+        (self.root.parent / "LICENSE").write_text("MIT fixture", encoding="utf-8")
+        (self.preview / "LICENSE").write_bytes((self.root.parent / "LICENSE").read_bytes())
         (self.root / "target/release").mkdir(parents=True)
         # Minimal header fixture exercises the parser, not the Windows loader.
         exe = bytearray(512)
@@ -99,6 +101,22 @@ class PreviewValidatorTests(unittest.TestCase):
         (self.preview / "unexpected.dll").write_bytes(b"fixture")
         with self.assertRaisesRegex(ValueError, "unexpected package contents"):
             verify(self.root)
+
+    def test_modified_license(self):
+        (self.preview / "LICENSE").write_text("wrong", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "license differs"):
+            verify(self.root)
+
+    def test_clean_rebuild_hash_must_match_staged_exe(self):
+        p = self.root / "rebuild.json"
+        exe = (self.preview / "lyrics-overlay.exe").read_bytes()
+        row = dict(sha256=hashlib.sha256(exe).hexdigest(), bytes=len(exe))
+        p.write_text(json.dumps(dict(identical=True, results=[row, row])), encoding="utf-8")
+        self.assertEqual(verify(self.root, rebuild_report=p), row["sha256"])
+        wrong = dict(row, sha256="0" * 64)
+        p.write_text(json.dumps(dict(identical=True, results=[wrong, wrong])), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "preview differs from clean rebuild"):
+            verify(self.root, rebuild_report=p)
 
 
 if __name__ == "__main__":

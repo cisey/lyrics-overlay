@@ -66,6 +66,7 @@ jobs:
           New-Item -ItemType Directory -Force preview | Out-Null
           Copy-Item target/release/lyrics-overlay.exe preview/
           Copy-Item Cargo.lock preview/
+          Copy-Item ../LICENSE preview/
           Copy-Item release-self-test.json preview/
           Copy-Item dependency-tree.txt preview/
           $hash = (Get-FileHash preview/lyrics-overlay.exe -Algorithm SHA256).Hash.ToLower()
