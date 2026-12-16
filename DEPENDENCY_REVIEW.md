@@ -15,3 +15,5 @@ Do not ignore any advisory. Full lock includes other target platforms; target-sp
 Target-specific evidence added to the core workflow: Windows x64 normal/build dependency tree without dev dependencies. Classify each advisory using that exact resolved graph; no claim of absence before evidence. Full-lock audit remains separate and unchanged.
 
 Core CI now emits `windows-dependency-review.json`, with exact package/version membership in the locked Windows normal/build graph. The report deliberately distinguishes target graph from exploitability, includes all four warnings, and checks that the graph actually contains the Windows GUI project. Full lock advisory audit still applies.
+
+Separate `rust-clean-rebuild.yml` compares two fully clean, locked Windows x64 release builds on the same runner and identical target path, records SHA256/size/toolchain/image/lock digest, fails if unequal. This is a narrow reproducibility check; it is not proof of cross-machine reproducibility, and no result is claimed yet. The full dependency metadata and target tree remain evidence, not a formal SBOM.

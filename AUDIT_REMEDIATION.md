@@ -41,3 +41,8 @@ Run 49783411797 at 6fa92c1, job 153372212696, completed success: all four target
 
 ### Package validator regression coverage
 Refactored package validation to explicit errors (not assertions disabled by Python optimization), bounds-checked PE header, regular-file checks, staged executable comparison against build output, original self-test evidence comparison, and exact six-check list. Added nine synthetic validator tests: valid header, modified digest, wrong machine with matching hash, out-of-range offset, wrong build with matching hash, false GUI claim, duplicate check, altered evidence, unexpected file. These are parser/packaging tests, not proof of desktop execution. New CI results pending.
+
+### Further verified evidence and clean rebuild gate
+- 49783167539 Linux (feb859e) passed all checks, 37 unit/integration plus 3 doc tests and 78/78 differential fixtures. Windows result pending at observation.
+- 49783667948 (127ac3c) again killed all four targeted mutants, CI success. Latest 04e6620 Linux package validator regression step passed; full release and Windows pending.
+- Added isolated Windows clean-rebuild workflow: same locked toolchain, source revision, runner, target path, explicit no incremental and commit epoch; remove entire build target before each pass, compare EXE bytes via SHA256 and length, record runner/compiler/lock evidence and fail on mismatch. This is same-runner reproducibility only; no result yet. Does not alter core test workflow or publish an EXE. A formal SBOM and actual runtime work-area/DPI checks remain open.

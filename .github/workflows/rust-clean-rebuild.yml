@@ -1,0 +1,69 @@
+name: Rust Windows clean rebuild comparison
+on:
+  push:
+    branches: [rust-migration]
+    paths: ['.github/workflows/rust-clean-rebuild.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rebuild:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned compiler
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Compare two clean release builds at identical path
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CARGO_TARGET_DIR = Join-Path $PWD 'clean-rebuild-target'
+          $env:CARGO_INCREMENTAL = '0'
+          $env:SOURCE_DATE_EPOCH = (git show -s --format=%ct HEAD).Trim()
+          $evidence = Join-Path $PWD 'clean-rebuild-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $results = @()
+          foreach ($pass in 1,2) {
+            if (Test-Path $env:CARGO_TARGET_DIR) {
+              Remove-Item -LiteralPath $env:CARGO_TARGET_DIR -Recurse -Force
+            }
+            if (Test-Path $env:CARGO_TARGET_DIR) { throw "Target directory not clean" }
+            cargo +1.100.1 build --locked --release --target x86_64-pc-windows-msvc
+            if ($LASTEXITCODE -ne 0) { throw "Clean build $pass failed" }
+            $exe = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release/lyrics-overlay.exe'
+            if (-not (Test-Path $exe -PathType Leaf)) { throw "Missing built EXE" }
+            $results += [ordered]@{
+              pass = $pass
+              sha256 = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+              bytes = (Get-Item $exe).Length
+            }
+          }
+          $equal = $results[0].sha256 -eq $results[1].sha256 -and $results[0].bytes -eq $results[1].bytes
+          $report = [ordered]@{
+            commit = (git rev-parse HEAD).Trim()
+            compiler = ((rustc +1.100.1 -Vv) -join "\n")
+            cargo = ((cargo +1.100.1 -V) -join "\n")
+            runner = $env:RUNNER_OS
+            runner_image = $env:ImageOS
+            runner_image_version = $env:ImageVersion
+            source_date_epoch = $env:SOURCE_DATE_EPOCH
+            target = 'x86_64-pc-windows-msvc'
+            lock_sha256 = (Get-FileHash Cargo.lock -Algorithm SHA256).Hash.ToLower()
+            results = $results
+            identical = $equal
+            scope = 'Same runner and target path; not cross-machine reproducibility'
+          }
+          $report | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 (Join-Path $evidence 'rebuild.json')
+          Get-Content (Join-Path $evidence 'rebuild.json')
+          if (-not $equal) { throw "Two clean builds differ" }
+      - name: Upload comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-clean-rebuild-evidence
+          path: rust/clean-rebuild-evidence/
+          if-no-files-found: error
+          retention-days: 14
