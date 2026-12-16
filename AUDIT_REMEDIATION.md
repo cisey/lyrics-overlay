@@ -38,3 +38,6 @@ CI 49783411821 and 49783325048 stopped on one new rustfmt difference in the retr
 
 ### Verified mutation evidence
 Run 49783411797 at 6fa92c1, job 153372212696, completed success: all four targeted mutants killed with exact named test and assertion checks (stale-generation, late-duration, wrong-imported-cache, malformed-provider). No compile failures counted. https://github.com/cisey/lyrics-overlay/actions/runs/49783411797. The subsequently formatted retry call and target graph report in 127ac3c still require their own full CI. Windows physical tests remain open. Main unchanged at 5cf7e5d810c4881a4446b470895405194887f4a2.
+
+### Package validator regression coverage
+Refactored package validation to explicit errors (not assertions disabled by Python optimization), bounds-checked PE header, regular-file checks, staged executable comparison against build output, original self-test evidence comparison, and exact six-check list. Added nine synthetic validator tests: valid header, modified digest, wrong machine with matching hash, out-of-range offset, wrong build with matching hash, false GUI claim, duplicate check, altered evidence, unexpected file. These are parser/packaging tests, not proof of desktop execution. New CI results pending.

@@ -39,6 +39,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Preview validator regression tests
+        run: python -m unittest discover -s tests -p test_preview_validator.py -v
       - name: Python baseline and Rust differential fixtures
         run: python tests/compare_legacy.py
       - name: Clippy
