@@ -1,0 +1,26 @@
+name: Rust targeted mutation verification
+on:
+  push:
+    branches: [rust-migration]
+    paths: ['rust/src/**', 'rust/tests/**', 'rust/tools/check_mutations.py', 'rust/Cargo.lock', '.github/workflows/rust-mutations.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mutations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run mutation tests
+        run: python rust/tools/check_mutations.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-mutation-results
+          path: rust/mutation-results.json
+          if-no-files-found: error
+          retention-days: 14

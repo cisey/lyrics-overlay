@@ -214,3 +214,42 @@ impl Settings {
         }
     }
 }
+
+/// Retain pending state on a transient write failure; clear only after success.
+pub fn persist_with_retry_flag(
+    dirty: &mut bool,
+    write: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    let result = write();
+    *dirty = result.is_err();
+    result
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn failed_write_preserves_dirty_state_and_retries_without_touching_legacy() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("legacy.json");
+        std::fs::write(&legacy, r#"{"theme":"neon"}"#).unwrap();
+        let settings = Settings::import_legacy(&legacy).unwrap();
+        let path = dir.path().join("missing").join("settings.json");
+        let mut dirty = true;
+        assert!(persist_with_retry_flag(&mut dirty, || settings.save(&path)).is_err());
+        assert!(dirty);
+        assert!(!path.exists());
+        std::fs::create_dir(path.parent().unwrap()).unwrap();
+        persist_with_retry_flag(&mut dirty, || settings.save(&path)).unwrap();
+        assert!(!dirty);
+        assert_eq!(
+            Settings::load(&path).unwrap().appearance(),
+            settings.appearance()
+        );
+        assert_eq!(
+            std::fs::read_to_string(legacy).unwrap(),
+            r#"{"theme":"neon"}"#
+        );
+    }
+}

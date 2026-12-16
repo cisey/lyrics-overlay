@@ -130,3 +130,5 @@ Third corrective pass: deterministic bounded fallback, deep variant traversal, l
 Locked/format baseline: imported CI-generated Cargo.lock and rustfmt sources from preparation run 49777169439, pinned Rust 1.100.1 and required formatting and locked checks. Added dependency evidence and RustSec workflow. New results pending.
 
 Release acceptance pass: locked baseline succeeded on Linux and Windows test/lint; RustSec warnings recorded in DEPENDENCY_REVIEW.md. Added automatic cache metadata revalidation, offline executable self-test and package validation; results pending. Main untouched.
+
+Added real disk retry regression for LO-10 and independent targeted mutation workflow for LO-09. CI results pending. No main merge.
