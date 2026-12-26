@@ -44,9 +44,9 @@
 
 ![Actual transparent UI with advancing original sample lines over a stationary synthetic background](screenshots/transparent-motion.gif)
 
-Eight actual application frames with a stationary synthetic background (5.6 seconds per loop). No music, personal desktop or real media playback. Static examples above remain available without animation.
+Eight actual application frames with a stationary mock workspace window (5.6 seconds per loop): the demo table, chart and navigation stay visible between the advancing lyric lines. No music, personal desktop or real media playback. Static examples above remain available without animation.
 
-Sabit temsili arka plan üzerinde gerçek uygulamanın sekiz karesi (her döngü 5,6 saniye). Müzik, kişisel masaüstü veya gerçek medya oynatma yoktur. Animasyonsuz örnekler yukarıda.
+Sabit temsili çalışma alanı penceresi üzerinde gerçek uygulamanın sekiz karesi (her döngü 5,6 saniye): örnek tablo, grafik ve menü ilerleyen sözlerin arkasından görünür. Müzik, kişisel masaüstü veya gerçek medya oynatma yoktur. Animasyonsuz örnekler yukarıda.
 
 </details>
 
