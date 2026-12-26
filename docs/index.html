@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Lyrics Overlay — a small, customizable, always-on-top Windows overlay for synchronized lyrics.">
+<title>Lyrics Overlay · Keep the words in view</title>
+<style>
+:root{color-scheme:dark;--bg:#11171b;--surface:#182128;--card:#1d2930;--border:#34444a;--ink:#eff5f2;--muted:#afc2c2;--accent:#98dfaf;--a-ink:#10241a;--purple:#beafff;--shadow:0 24px 60px #07100c55}
+:root[data-theme=light]{color-scheme:light;--bg:#f4f7f3;--surface:#fff;--card:#e9efea;--border:#c8d7ce;--ink:#1a2f2a;--muted:#496059;--accent:#266540;--a-ink:#fff;--purple:#6546a9;--shadow:0 24px 60px #1c392522}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+a{color:var(--accent);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+button,a{ -webkit-tap-highlight-color:transparent}
+button{font:inherit;color:var(--ink);cursor:pointer}
+:focus-visible{outline:3px solid var(--purple);outline-offset:4px}
+.wrap{width:min(1140px,calc(100% - 48px));margin:0 auto}
+header{border-bottom:1px solid var(--border)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 0}
+.brand{display:flex;align-items:center;gap:11px;text-decoration:none;color:var(--ink);font-weight:750;letter-spacing:-.025em;white-space:nowrap}
+.mark{width:34px;height:34px;display:grid;place-items:center;background:var(--accent);color:var(--a-ink);border-radius:9px;font-size:21px}
+nav{display:flex;align-items:center;gap:20px}
+nav>a{text-decoration:none;color:var(--muted);font-size:14px}
+.controls{display:flex;gap:6px;margin-left:6px}
+.control{border:1px solid var(--border);background:var(--surface);padding:8px 11px;min-height:40px;border-radius:8px;font-size:13px;font-weight:650}
+.control[aria-pressed=true]{background:var(--accent);color:var(--a-ink);border-color:var(--accent)}
+.hero{display:grid;grid-template-columns:minmax(0,.93fr) minmax(0,1.07fr);gap:46px;align-items:center;padding:66px 0 47px}
+.badge{display:inline-flex;align-items:center;gap:7px;font-size:12px;letter-spacing:.07em;font-weight:700;color:var(--accent);text-transform:uppercase;border:1px solid var(--border);border-radius:32px;padding:6px 12px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+h1{font-size:clamp(39px,5.3vw,70px);line-height:1.04;letter-spacing:-.06em;margin:21px 0}
+h1 span.accent{color:var(--accent)}
+.lead{font-size:18px;color:var(--muted);max-width:49ch;margin:0 0 25px}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:47px;padding:10px 17px;border:1px solid var(--border);border-radius:9px;font-weight:700;text-decoration:none;color:var(--ink);background:var(--surface)}
+.btn.primary{background:var(--accent);color:var(--a-ink);border-color:var(--accent)}
+.meta{display:flex;flex-wrap:wrap;gap:7px 15px;color:var(--muted);font-size:13px;margin-top:18px}
+.meta span:not([data-lang]):before{content:"·";margin-right:12px}
+.preview{padding:13px 13px 12px;border:1px solid var(--border);background:radial-gradient(ellipse at top right,#31513f44,transparent 75%),var(--surface);border-radius:17px;box-shadow:var(--shadow)}
+.preview img,.theme-shot img{display:block;width:100%;height:auto;border-radius:7px;border:1px solid var(--border)}
+.preview figcaption,.theme-shot figcaption{color:var(--muted);font-size:13px;margin-top:11px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+figure{margin:0}
+.caption-name{color:var(--ink);font-weight:650}
+.strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 0;margin-bottom:49px}
+.stat{padding:0 22px;display:flex;flex-direction:column;gap:3px}
+.stat+.stat{border-left:1px solid var(--border)}
+.stat strong{font-size:25px;color:var(--accent);line-height:1.2}
+.stat span{color:var(--muted);font-size:13px}
+section{padding:33px 0}
+.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.11em;color:var(--accent);font-weight:750;margin:0 0 7px}
+h2{font-size:clamp(25px,3.2vw,38px);letter-spacing:-.035em;line-height:1.15;margin:0 0 13px}
+.intro{color:var(--muted);max-width:65ch;margin:0 0 23px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.feature{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:19px;min-height:152px}
+.feature b{font-size:17px;display:block;margin:7px 0}
+.feature p{font-size:14px;color:var(--muted);margin:0}
+.icon{width:31px;height:31px;border-radius:8px;background:var(--card);display:grid;place-items:center;color:var(--accent);font-size:18px}
+.gallery{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.theme-shot{border:1px solid var(--border);background:var(--surface);padding:12px;border-radius:13px}
+.install{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:13px;padding:23px}
+.panel h3{margin:0 0 10px;font-size:20px;letter-spacing:-.02em}
+.panel p{color:var(--muted);margin:10px 0;font-size:14px}
+pre{background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:14px;overflow:auto;font-size:13px;margin:15px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.note{border-left:3px solid var(--purple);padding-left:13px}
+footer{border-top:1px solid var(--border);margin-top:35px;padding:22px 0;color:var(--muted);font-size:13px}
+.foot{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.footlinks{display:flex;gap:15px;flex-wrap:wrap}
+html[lang=en] [data-lang=tr],html[lang=tr] [data-lang=en]{display:none!important}
+@media(max-width:800px){.wrap{width:min(100% - 32px,1140px)}.hero{grid-template-columns:1fr;gap:25px;padding:39px 0 28px}.hero-copy{max-width:640px}nav>a{display:none}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:0 14px}.strip{margin-bottom:15px}.install{grid-template-columns:1fr}}
+@media(max-width:480px){.top{padding:11px 0;gap:6px}.brand{gap:7px;font-size:15px}.mark{width:29px;height:29px;font-size:18px}.controls{gap:4px;margin:0}.control{min-height:38px;padding:7px 8px}.grid,.gallery{grid-template-columns:1fr}.stat{padding:0 10px}.stat strong{font-size:22px}.stat span{font-size:12px}.meta{gap:4px 12px}.meta span:not([data-lang]):before{margin-right:7px}.preview{padding:8px}.preview figcaption{font-size:12px}.feature{min-height:0}.panel{padding:18px}.btn{font-size:14px}.hero{padding-top:33px}section{padding:24px 0}.lead{font-size:16px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body id="top">
+<header>
+<div class="wrap top">
+<a class="brand" href="#top"><span class="mark" aria-hidden="true">♪</span>Lyrics Overlay</a>
+<nav aria-label="Navigation">
+<a href="#features"><span data-lang="en">Features</span><span data-lang="tr">Özellikler</span></a>
+<a href="#setup"><span data-lang="en">Get started</span><span data-lang="tr">Kurulum</span></a>
+<div class="controls">
+<button class="control" type="button" id="en" aria-pressed="true" aria-label="English">EN</button>
+<button class="control" type="button" id="tr" aria-pressed="false" aria-label="Türkçe">TR</button>
+<button class="control" type="button" id="theme" aria-pressed="true" aria-label="Switch to light theme"><span aria-hidden="true">☀</span></button>
+</div>
+</nav>
+</div>
+</header>
+<main class="wrap">
+<section class="hero" aria-labelledby="hero-title">
+<div class="hero-copy">
+<div class="badge"><span class="dot"></span><span data-lang="en">Windows desktop · Python v1.6</span><span data-lang="tr">Windows masaüstü · Python v1.6</span></div>
+<h1 id="hero-title"><span data-lang="en">Keep the words <span class="accent">in view.</span></span><span data-lang="tr">Sözler hep <span class="accent">göz önünde.</span></span></h1>
+<p class="lead" data-lang="en">A small, always-on-top lyrics window that follows compatible Windows media players. Make it yours, fine-tune the timing, and keep your focus.</p>
+<p class="lead" data-lang="tr">Uyumlu Windows medya oynatıcılarını takip eden, her zaman üstte duran küçük bir söz penceresi. Görünümü ve zamanlamayı kendinize göre ayarlayın.</p>
+<div class="actions">
+<a class="btn primary" href="#setup"><span data-lang="en">Get started</span><span data-lang="tr">Başlayın</span> <span aria-hidden="true">↓</span></a>
+<a class="btn" href="https://github.com/cisey/lyrics-overlay"><span data-lang="en">View on GitHub</span><span data-lang="tr">GitHub'da aç</span> <span aria-hidden="true">↗</span></a>
+</div>
+<div class="meta">
+<span data-lang="en">Free & open source</span><span data-lang="tr">Ücretsiz ve açık kaynak</span>
+<span>MIT</span><span>Windows 10 / 11</span>
+</div>
+</div>
+<figure class="preview">
+<img src="assets/forest.png" width="580" height="370" alt="Real Lyrics Overlay Forest theme, original synthetic demo words and timing controls" data-alt-en="Real Lyrics Overlay Forest theme, original synthetic demo words and timing controls" data-alt-tr="Gerçek Lyrics Overlay Forest teması, özgün sentetik örnek metin ve zamanlama kontrolleri">
+<figcaption><span class="caption-name">Forest · v1.6</span><span data-lang="en">Actual app · original demo text · no playback</span><span data-lang="tr">Gerçek uygulama · özgün örnek metin · çalma yok</span></figcaption>
+</figure>
+</section>
+<div class="strip">
+<div class="stat"><strong>9</strong><span data-lang="en">Window themes</span><span data-lang="tr">Pencere teması</span></div>
+<div class="stat"><strong>8</strong><span data-lang="en">Active-line colors</span><span data-lang="tr">Etkin satır rengi</span></div>
+<div class="stat"><strong>300</strong><span data-lang="en">Songs in local cache (max.)</span><span data-lang="tr">Yerel önbellekte şarkı (en çok)</span></div>
+</div>
+<section id="features">
+<p class="eyebrow" data-lang="en">Made for your desktop</p><p class="eyebrow" data-lang="tr">Masaüstünüz için</p>
+<h2><span data-lang="en">Small window, useful controls.</span><span data-lang="tr">Küçük pencere, kullanışlı kontroller.</span></h2>
+<p class="intro" data-lang="en">Designed to complement your player, not replace it. Detection depends on Windows Media Controls support and lyrics availability.</p><p class="intro" data-lang="tr">Oynatıcının yerine geçmek için değil, onu tamamlamak için tasarlandı. Algılama, Windows Medya Denetimleri desteğine ve sözlerin bulunabilirliğine bağlıdır.</p>
+<div class="grid">
+<article class="feature"><span class="icon" aria-hidden="true">♪</span><b data-lang="en">Automatic detection</b><b data-lang="tr">Otomatik algılama</b><p data-lang="en">Detects media metadata from compatible players, including YouTube or Spotify playing through supported Windows media controls.</p><p data-lang="tr">Desteklenen Windows medya denetimlerini kullanan YouTube veya Spotify gibi uyumlu oynatıcılardan parça bilgisi alır.</p></article>
+<article class="feature"><span class="icon" aria-hidden="true">≋</span><b data-lang="en">Multiple lyric sources</b><b data-lang="tr">Birden çok söz kaynağı</b><p data-lang="en">Searches multiple providers; switch alternative results with Next or search manually. Plain text may use estimated timing.</p><p data-lang="tr">Birden çok sağlayıcıda arar; Next ile alternatifleri deneyin veya elle arayın. Düz metinde zamanlama tahmini olabilir.</p></article>
+<article class="feature"><span class="icon" aria-hidden="true">±</span><b data-lang="en">Precise manual sync</b><b data-lang="tr">Elle hassas senkron</b><p data-lang="en">Shift by half a second or five seconds, reset or click a line to align. Per-song offsets are remembered locally.</p><p data-lang="tr">Yarım veya beş saniye kaydırın, sıfırlayın ya da satıra tıklayın. Şarkıya özel gecikme yerelde hatırlanır.</p></article>
+<article class="feature"><span class="icon" aria-hidden="true">◫</span><b data-lang="en">Make it yours</b><b data-lang="tr">Size göre görünüm</b><p data-lang="en">Nine themes, eight active-line colors, six fonts, five text sizes and adjustable opacity from 30% to 100%.</p><p data-lang="tr">Dokuz tema, sekiz etkin satır rengi, altı yazı tipi, beş metin boyutu ve %30–100 opaklık.</p></article>
+<article class="feature"><span class="icon" aria-hidden="true">↔</span><b data-lang="en">Stay out of the way</b><b data-lang="tr">Yerinizi kaplamasın</b><p data-lang="en">Transparent mode, auto-hide controls, multi-monitor edge snapping, mouse-wheel browsing and a system tray icon.</p><p data-lang="tr">Şeffaf mod, otomatik gizlenen kontroller, çoklu ekran kenarına yapışma, fare tekerleği ve sistem tepsisi.</p></article>
+<article class="feature"><span class="icon" aria-hidden="true">▤</span><b data-lang="en">Local preferences</b><b data-lang="tr">Yerel tercihler</b><p data-lang="en">Remembers layout and styling, caches up to 300 songs, and includes a diagnostics log. No in-app ads, analytics or account required.</p><p data-lang="tr">Yerleşim ve görünümü hatırlar, 300 şarkıya kadar önbellek ve tanılama kaydı tutar. Uygulama içi reklam, analiz veya üyelik yoktur.</p></article>
+</div>
+</section>
+<section id="themes">
+<p class="eyebrow" data-lang="en">Real interface</p><p class="eyebrow" data-lang="tr">Gerçek arayüz</p>
+<h2><span data-lang="en">Two of the nine themes.</span><span data-lang="tr">Dokuz temadan ikisi.</span></h2>
+<p class="intro" data-lang="en">The actual Python v1.6 application shown in isolated previews with original synthetic sample text. No song is playing; the website does not play audio or look up lyrics.</p><p class="intro" data-lang="tr">Gerçek Python v1.6 uygulamasının özgün sentetik örnek metinli ayrı önizlemeleri. Şarkı çalmıyor; web sitesi ses çalmaz veya şarkı sözü aramaz.</p>
+<div class="gallery">
+<figure class="theme-shot"><img src="assets/forest.png" width="580" height="370" alt="Forest theme of the real Python app with synthetic text" data-alt-en="Forest theme of the real Python app with synthetic text" data-alt-tr="Gerçek Python uygulamasının sentetik metinli Forest teması" loading="lazy"><figcaption><span class="caption-name">Forest</span><span data-lang="en">Soft green accent</span><span data-lang="tr">Yumuşak yeşil vurgu</span></figcaption></figure>
+<figure class="theme-shot"><img src="assets/midnight.png" width="580" height="370" alt="Midnight purple theme of the real Python app with synthetic text" data-alt-en="Midnight purple theme of the real Python app with synthetic text" data-alt-tr="Gerçek Python uygulamasının sentetik metinli Midnight purple teması" loading="lazy"><figcaption><span class="caption-name">Midnight purple</span><span data-lang="en">Violet accent</span><span data-lang="tr">Mor vurgu</span></figcaption></figure>
+</div>
+</section>
+<section id="setup">
+<p class="eyebrow" data-lang="en">Get started</p><p class="eyebrow" data-lang="tr">Başlangıç</p>
+<h2><span data-lang="en">Try on Windows.</span><span data-lang="tr">Windows'ta deneyin.</span></h2>
+<div class="install">
+<div class="panel">
+<h3 data-lang="en">Run from source</h3><h3 data-lang="tr">Kaynak koddan çalıştırın</h3>
+<p data-lang="en">Windows 10/11 and Python 3.8+ are required. Download or clone the Python main branch, open a terminal in the extracted folder, and run:</p>
+<p data-lang="tr">Windows 10/11 ve Python 3.8+ gerekir. Python main dalını indirin veya klonlayın, çıkardığınız klasörde terminal açın ve çalıştırın:</p>
+<pre><code>pip install -r requirements.txt
+python lyrics_overlay.pyw</code></pre>
+<p data-lang="en">You can also double-click the launcher after installing dependencies. No paid API key is required, but lookup needs internet and providers can fail.</p>
+<p data-lang="tr">Bağımlılıkları kurduktan sonra başlatıcıya çift tıklayabilirsiniz. Ücretli API anahtarı gerekmez; söz arama internet gerektirir ve sağlayıcılar çalışmayabilir.</p>
+<div class="actions"><a class="btn primary" href="https://github.com/cisey/lyrics-overlay/archive/refs/heads/main.zip"><span data-lang="en">Source ZIP</span><span data-lang="tr">Kaynak ZIP</span></a><a class="btn" href="https://github.com/cisey/lyrics-overlay/releases"><span data-lang="en">Releases</span><span data-lang="tr">Sürümler</span></a></div>
+<p class="note" data-lang="en">The source ZIP is not an installer. The Releases page lists any separately published packages; it may not have a current executable.</p><p class="note" data-lang="tr">Kaynak ZIP bir kurulum paketi değildir. Releases bölümü ayrı yayımlanmış paketleri listeler; güncel EXE bulunmayabilir.</p>
+</div>
+<div class="panel">
+<h3 data-lang="en">Privacy & limitations</h3><h3 data-lang="tr">Gizlilik ve sınırlar</h3>
+<p data-lang="en">Preferences, cache and rotating diagnostics are stored on your computer. For lyric lookups the app sends reported song title, artist and duration to external providers including LRCLIB, NetEase, KuGou, QQ Music, Musixmatch and optional sources. Several use unofficial interfaces and may stop working. No account or analytics is built in.</p>
+<p data-lang="tr">Tercihler, önbellek ve dönen tanılama kaydı bilgisayarınızda tutulur. Söz aramak için bildirilen şarkı adı, sanatçı ve süre LRCLIB, NetEase, KuGou, QQ Music, Musixmatch ve isteğe bağlı dış kaynaklara gönderilir. Bazıları resmî olmayan arayüzler kullanır ve çalışmayı durdurabilir. Dahili üyelik veya analiz yoktur.</p>
+<p data-lang="en">Matches and synchronization are not guaranteed; manual controls help with mismatches. The project is built for Windows, not Android, macOS or iOS, and is independent of the media services.</p><p data-lang="tr">Eşleşme ve senkron garanti değildir; elle ayarlama yardımcı olur. Proje Windows içindir; Android, macOS ya da iOS için değildir ve medya servislerinden bağımsızdır.</p>
+<p><a href="https://github.com/cisey/lyrics-overlay#en"><span data-lang="en">Full README & troubleshooting</span><span data-lang="tr">English README</span></a> · <a href="https://github.com/cisey/lyrics-overlay#tr"><span data-lang="en">Turkish README</span><span data-lang="tr">Türkçe README ve kullanım</span></a></p>
+</div>
+</div>
+</section>
+</main>
+<footer><div class="wrap foot"><span>Lyrics Overlay · cisey · MIT</span><div class="footlinks"><a href="#top"><span data-lang="en">Project home</span><span data-lang="tr">Proje ana sayfası</span></a><a href="https://github.com/cisey/lyrics-overlay">GitHub</a><a href="https://github.com/cisey/lyrics-overlay/releases"><span data-lang="en">Releases</span><span data-lang="tr">Sürümler</span></a><a href="https://github.com/cisey/lyrics-overlay/blob/main/LICENSE"><span data-lang="en">License</span><span data-lang="tr">Lisans</span></a></div></div></footer>
+<script>
+(()=>{const root=document.documentElement,en=document.getElementById("en"),tr=document.getElementById("tr"),theme=document.getElementById("theme");
+function locale(lang){root.lang=lang;en.setAttribute("aria-pressed",String(lang==="en"));tr.setAttribute("aria-pressed",String(lang==="tr"));document.title=lang==="en"?"Lyrics Overlay · Keep the words in view":"Lyrics Overlay · Sözler hep göz önünde";document.querySelector("nav").setAttribute("aria-label",lang==="en"?"Navigation":"Gezinme");document.querySelectorAll("[data-alt-en]").forEach(i=>i.alt=i.dataset[lang==="en"?"altEn":"altTr"]);refreshTheme();}
+function refreshTheme(){const dark=root.dataset.theme==="dark";theme.setAttribute("aria-pressed",String(dark));theme.setAttribute("aria-label",root.lang==="en"?(dark?"Switch to light theme":"Switch to dark theme"):(dark?"Açık temaya geç":"Koyu temaya geç"));theme.firstElementChild.textContent=dark?"☀":"☾";}
+en.addEventListener("click",()=>locale("en"));tr.addEventListener("click",()=>locale("tr"));theme.addEventListener("click",()=>{root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";refreshTheme();});locale("en");})();
+</script>
+</body>
+</html>
