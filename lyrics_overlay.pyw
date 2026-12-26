@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Lyrics Overlay v1.6
+Lyrics Overlay v1.7
 Displays synced lyrics of the currently playing song (YouTube, Spotify, ...)
 in a small always-on-top window on Windows.
 
@@ -36,7 +36,7 @@ try:   # optional: extra sources (Megalobiz, Genius) from the syncedlyrics packa
 except Exception:
     EXTRA_AVAILABLE = False
 
-APP_VERSION = "1.6"
+APP_VERSION = "1.7"
 UA = "LyricsOverlay/" + APP_VERSION + " (https://github.com/cisey/lyrics-overlay)"
 HOME = os.path.expanduser("~")
 SETTINGS_FILE = os.path.join(HOME, ".lyrics_overlay_settings.json")
@@ -76,11 +76,23 @@ THEMES = {
              "info": "#6f86b0", "entry": "#1a1a2e", "button": "#1a1a2e", "button_active": "#2c2c4d",
              "accent": "#ff2bd6"},
     "light": {"label": "Light", "light": True, "bg": "#f0f0f0", "top": "#e0e0e0", "text": "#202020",
-              "passive": "#808080", "info": "#606060", "entry": "#ffffff", "button": "#d0d0d0",
+              "passive": "#444951", "info": "#4d5156", "entry": "#ffffff", "button": "#d0d0d0",
               "button_active": "#b0b0b0", "accent": "#c0392b"},
     "paper": {"label": "Paper", "light": True, "bg": "#f4ecd8", "top": "#e8dcc0", "text": "#3b3226",
-              "passive": "#a39a86", "info": "#7d7462", "entry": "#fffaf0", "button": "#e0d3b3",
+              "passive": "#544737", "info": "#5f503e", "entry": "#fffaf0", "button": "#e0d3b3",
               "button_active": "#cfc09a", "accent": "#b5502b"},
+    "mist": {"label": "Glacier blue", "light": True, "bg": "#eef6fb", "top": "#dcebf5", "text": "#18394d",
+             "passive": "#38576a", "info": "#35556a", "entry": "#f9fcff", "button": "#cde1ef",
+             "button_active": "#b6d3e7", "accent": "#165d91"},
+    "sage": {"label": "Sage garden", "light": True, "bg": "#f2f7ee", "top": "#e0ebd9", "text": "#253c2c",
+             "passive": "#425848", "info": "#3e5745", "entry": "#fbfdf9", "button": "#d3e2cc",
+             "button_active": "#bed3b5", "accent": "#326747"},
+    "lavender": {"label": "Lavender cloud", "light": True, "bg": "#f7f2fc", "top": "#eae1f4", "text": "#3d3152",
+                 "passive": "#51465f", "info": "#50415f", "entry": "#fffbff", "button": "#ddd0eb",
+                 "button_active": "#cdbbdd", "accent": "#6b3e9b"},
+    "rose": {"label": "Rose porcelain", "light": True, "bg": "#fcf2f0", "top": "#f2e0dc", "text": "#54343b",
+             "passive": "#674951", "info": "#67434b", "entry": "#fffaf9", "button": "#ead0cc",
+             "button_active": "#ddb9b4", "accent": "#9a3c59"},
 }
 
 # Active-line colors: (name shown in menu, color on dark themes, color on light themes)
@@ -98,6 +110,58 @@ COLORS = {
 
 FONTS = ["Segoe UI", "Calibri", "Georgia", "Verdana", "Trebuchet MS", "Consolas"]
 SIZES = [("Small", 14), ("Medium", 17), ("Large", 21), ("Extra large", 26), ("Huge", 32)]
+
+
+def mix_colors(c1, c2, fraction):
+    """Blend two #rrggbb colors; zero gives c1 and one gives c2."""
+    a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(
+        round(x + (y - x) * fraction) for x, y in zip(a, b))
+
+
+def contrast_ratio(a, b):
+    def luminance(c):
+        channels = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+                  for x in channels]
+        return sum(x * w for x, w in zip(linear, (0.2126, 0.7152, 0.0722)))
+    lo, hi = sorted((luminance(a), luminance(b)))
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def readable_light_color(color, background, minimum=4.5):
+    """Retain the selected hue and darken only as needed on a pale surface."""
+    if contrast_ratio(color, background) >= minimum:
+        return color
+    for step in range(1, 101):
+        candidate = mix_colors(color, "#000000", step / 100)
+        if contrast_ratio(candidate, background) >= minimum:
+            return candidate
+    return "#000000"
+
+
+def active_lyric_color(theme, color_name, transparent=False):
+    _, dark, light = COLORS[color_name]
+    chosen = theme["accent"] if dark is None else (light if theme.get("light") else dark)
+    if theme.get("light"):
+        # A white outline is the immediate backing in transparent mode.
+        return readable_light_color(chosen, "#ffffff" if transparent else theme["bg"])
+    return chosen
+
+
+def lyric_color(theme, color_name, dist, transparent=False):
+    if dist == 0:
+        return active_lyric_color(theme, color_name, transparent)
+    light = bool(theme.get("light"))
+    if transparent:
+        outline = "#ffffff" if light else "#000000"
+        blended = mix_colors(outline, theme["text"], 0.85 if dist == 1 else 0.6)
+        return readable_light_color(blended, outline, 5.5 if dist == 1 else 4.5) if light else blended
+    if light:
+        blended = mix_colors(theme["bg"], theme["passive"], 1.0 if dist == 1 else 0.8)
+        return readable_light_color(blended, theme["bg"], 5.5 if dist == 1 else 4.5)
+    return mix_colors(theme["bg"], theme["passive"], 1.0 if dist == 1 else 0.6)
 
 
 # ---------- Logging & settings ----------
@@ -1298,16 +1362,7 @@ def main():
         return bool(THEME.get("light"))
 
     def active_color():
-        name, dark, light = COLORS[active_color_name]
-        if dark is None:
-            return THEME["accent"]
-        return light if is_light() else dark
-
-    def mix(c1, c2, f):
-        """Blend two #rrggbb colors; f=0 gives c1, f=1 gives c2."""
-        a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
-        b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
-        return "#%02x%02x%02x" % tuple(int(round(a[i] + (b[i] - a[i]) * f)) for i in range(3))
+        return active_lyric_color(THEME, active_color_name, transparent)
 
     def canvas_bg():
         return KEY if transparent else THEME["bg"]
@@ -1317,11 +1372,7 @@ def main():
 
     def line_color(dist):
         """dist 0 = current line, 1 and 2 = lines further away (they fade)."""
-        if dist == 0:
-            return active_color()
-        if transparent:
-            return mix(outline_color(), THEME["text"], 0.85 if dist == 1 else 0.6)
-        return mix(THEME["bg"], THEME["passive"], 1.0 if dist == 1 else 0.6)
+        return lyric_color(THEME, active_color_name, dist, transparent)
 
     # ---------- Windows media polling ----------
     async def poll_loop():
@@ -1628,7 +1679,7 @@ def main():
     reg(tk.Label(control_bar, text="Opacity", font=("Segoe UI", 9)), "panel_info").pack(side="right", padx=(10, 2))
 
     # resize grip (bottom-right corner, visible together with the controls)
-    grip = tk.Label(root, text="◢", font=("Segoe UI", 9))
+    grip = reg(tk.Label(root, text="◢", font=("Segoe UI", 9)), "panel_info")
     for _cur in ("size_nw_se", "bottom_right_corner"):   # name differs between Windows and other systems
         try:
             grip.configure(cursor=_cur)

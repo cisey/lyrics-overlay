@@ -12,8 +12,21 @@
 | :---: | :---: |
 | ![Forest theme preview](screenshots/forest.png) | ![Midnight purple theme preview](screenshots/midnight.png) |
 
-*Real Python v1.6 interface, isolated preview with original sample text; no song is playing.*
-*Gerçek Python v1.6 arayüzü, özgün örnek metinle ayrı önizleme; şarkı çalınmıyor.*
+| Glacier blue | Sage garden |
+| :---: | :---: |
+| ![Glacier blue preview](screenshots/mist.png) | ![Sage garden preview](screenshots/sage.png) |
+
+| Lavender cloud | Rose porcelain |
+| :---: | :---: |
+| ![Lavender cloud preview](screenshots/lavender.png) | ![Rose porcelain preview](screenshots/rose.png) |
+
+| Light | Paper |
+| :---: | :---: |
+| ![Light theme preview](screenshots/light.png) | ![Paper theme preview](screenshots/paper.png) |
+
+*Actual app screenshots: Forest/Midnight from Python v1.6; light themes from Python v1.7 source preview. Original synthetic sample text; no song is playing. v1.7 is a source update, not a claim that a new executable was published.*
+
+*Gerçek uygulama görüntüleri: Forest/Midnight Python v1.6; açık temalar Python v1.7 kaynak önizlemesi. Özgün sentetik örnek metin; şarkı çalınmıyor. v1.7 kaynak güncellemesidir, yeni EXE yayınlandığı anlamına gelmez.*
 
 ---
 
@@ -33,7 +46,7 @@ Windows üzerinde o an çalan şarkının (YouTube, Spotify veya Windows Medya D
 - ⚙️ **Ayarlanabilir gecikme (offset)** — `−5s`, `−0.5s`, `Reset`, `+0.5s`, `+5s` düğmeleriyle ince ayar yapar ve şarkıya özel hatırlar
 - 📜 **Fare tekerleğiyle gezinme** — Sözler arasında ileri/geri kaydırır ve 8 saniye sonra otomatik olarak canlı satıra döner
 - 👆 **Satıra tıklayarak senkronlama** — Herhangi bir satıra tıklayıp o anı senkron noktası olarak ayarlar
-- 🎨 **9 tema** — Dark, Pure black, Midnight purple, Ocean blue, Forest, Sunset, Neon, Light, Paper
+- 🎨 **13 tema** — Dark, Pure black, Midnight purple, Ocean blue, Forest, Sunset, Neon, Light, Paper, Glacier blue, Sage garden, Lavender cloud, Rose porcelain; açık temalarda okunabilir etkin ve pasif satırlar
 - 🌈 **8 etkin satır rengi** — Tema vurgusu (Theme accent), Yellow, Orange, Green, Blue, Pink, White, Red
 - 🔤 **Özelleştirilebilir yazı tipi** — 6 yazı tipi (`Segoe UI`, `Calibri`, `Georgia`, `Verdana`, `Trebuchet MS`, `Consolas`) ve 5 metin boyutu
 - 🪟 **Katman (overlay) özellikleri** — Konturlu metinle şeffaf arka plan modu, fare çıkınca otomatik gizlenen kontroller, opaklık ayarı (`%30` – `%100`), sağ alt köşeden yeniden boyutlandırma ve çoklu monitör destekli ekran kenarına yapışma
@@ -74,7 +87,7 @@ Windows üzerinde o an çalan şarkının (YouTube, Spotify veya Windows Medya D
   - **±0.5s** / **±5s** düğmeleriyle şarkıya özel senkron ayarı yapın.
   - Söylendiği anda **herhangi bir söz satırına tıklayarak** senkron noktasını ayarlayın.
   - **Fare tekerleği** ile sözlerde yukarı/aşağı gezinin.
-- Tema, etkin satır rengi, yazı tipi, metin boyutu, şeffaf arka plan, otomatik gizleme, kenara yapışma, önbellek temizleme ve log dosyası için **⚙** simgesine tıklayın (veya söz alanına sağ tıklayın).
+- Tema, etkin satır rengi (temanın kendi vurgusu için Theme accent), yazı tipi, metin boyutu, şeffaf arka plan, otomatik gizleme, kenara yapışma, önbellek temizleme ve log dosyası için **⚙** simgesine tıklayın (veya söz alanına sağ tıklayın).
 - Pencereyi sistem tepsisine küçültmek için **−**, çıkmak için **✕** simgesine tıklayın.
 
 ### Testler
@@ -132,7 +145,7 @@ A lightweight Windows application that displays synced lyrics of the currently p
 - ⚙️ **Adjustable offset** — Fine-tune sync with `−5s`, `−0.5s`, `Reset`, `+0.5s`, `+5s`, remembered per song
 - 📜 **Mouse-wheel browsing** — Scroll up/down through lyrics and automatically return to the live line after 8 seconds
 - 👆 **Click any line to sync** — Click any lyric line to set it as the current sync point
-- 🎨 **9 themes** — Dark, Pure black, Midnight purple, Ocean blue, Forest, Sunset, Neon, Light, Paper
+- 🎨 **13 themes** — Dark, Pure black, Midnight purple, Ocean blue, Forest, Sunset, Neon, Light, Paper, Glacier blue, Sage garden, Lavender cloud, Rose porcelain; more legible active and passive lines on light palettes
 - 🌈 **8 active-line colors** — Theme accent, Yellow, Orange, Green, Blue, Pink, White, Red
 - 🔤 **Custom typography** — 6 fonts (`Segoe UI`, `Calibri`, `Georgia`, `Verdana`, `Trebuchet MS`, `Consolas`) and 5 text sizes
 - 🪟 **Overlay polish** — Transparent background mode with outlined text, auto-hiding controls, opacity slider (`30%` – `100%`), bottom-right resize grip, and multi-monitor edge snapping
@@ -173,7 +186,7 @@ A lightweight Windows application that displays synced lyrics of the currently p
   - Use the **±0.5s** / **±5s** buttons to fine-tune the offset (saved per song).
   - **Click any lyric line** at the moment it is sung to set the sync point.
   - Use the **mouse wheel** to scroll through the lyrics.
-- Click the **⚙** icon (or right-click the lyrics area) to change the theme, active-line color, font, text size, transparent mode, auto-hide controls, edge snapping, clear saved lyrics, or open the log file.
+- Click the **⚙** icon (or right-click the lyrics area) to change the theme, active-line color (choose Theme accent for a theme’s own accent), font, text size, transparent mode, auto-hide controls, edge snapping, clear saved lyrics, or open the log file.
 - Click the **−** icon to hide the window to the system tray.
 - Click the **✕** icon to exit.
 
