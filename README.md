@@ -6,7 +6,14 @@
 
 **Dil / Language:** [Türkçe](#tr) | [English](#en)
 
-![Lyrics Overlay Screenshot](screenshot.png)
+### Themes / Temalar
+
+| Forest | Midnight purple |
+| :---: | :---: |
+| ![Forest theme preview](screenshots/forest.png) | ![Midnight purple theme preview](screenshots/midnight.png) |
+
+*Real Python v1.6 interface, isolated preview with original sample text; no song is playing.*
+*Gerçek Python v1.6 arayüzü, özgün örnek metinle ayrı önizleme; şarkı çalınmıyor.*
 
 ---
 
