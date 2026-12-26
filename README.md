@@ -39,6 +39,17 @@
 
 *Şeffaf arka plan on dördüncü tema değil, temalardan bağımsız bir görüntüleme modudur. Gerçek Python v1.7 pencere görüntüleri uygulamanın Windows şeffaflık anahtarıyla özgün temsili arka planlara yerleştirildi; kontroller otomatik gizleniyor. Şarkı çalmıyor, kişisel masaüstü görüntüsü bulunmuyor.*
 
+<details>
+<summary>▶ Silent animated demo / Sessiz hareketli örnek (GIF, 5.6 s)</summary>
+
+![Actual transparent UI with advancing original sample lines over a stationary synthetic background](screenshots/transparent-motion.gif)
+
+Eight actual application frames with a stationary synthetic background (5.6 seconds per loop). No music, personal desktop or real media playback. Static examples above remain available without animation.
+
+Sabit temsili arka plan üzerinde gerçek uygulamanın sekiz karesi (her döngü 5,6 saniye). Müzik, kişisel masaüstü veya gerçek medya oynatma yoktur. Animasyonsuz örnekler yukarıda.
+
+</details>
+
 ---
 
 <a id="tr"></a>
