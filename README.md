@@ -28,6 +28,17 @@
 
 *Gerçek uygulama görüntüleri: Forest/Midnight Python v1.6; açık temalar Python v1.7 kaynak önizlemesi. Özgün sentetik örnek metin; şarkı çalınmıyor. v1.7 kaynak güncellemesidir, yeni EXE yayınlandığı anlamına gelmez.*
 
+
+### Transparent background mode / Şeffaf arka plan modu
+
+| Dark desktop example (Forest) | Light desktop example (Lavender cloud) |
+| :---: | :---: |
+| ![Actual transparent overlay over a synthetic dark background](screenshots/transparent-dark.png) | ![Actual transparent overlay over a synthetic light background](screenshots/transparent-light.png) |
+
+*Transparent background is a display mode, not a fourteenth theme. Actual Python v1.7 overlay-window captures composited over original synthetic backgrounds using the application's real Windows transparency key; auto-hide controls are active. No music is playing and no personal desktop was captured.*
+
+*Şeffaf arka plan on dördüncü tema değil, temalardan bağımsız bir görüntüleme modudur. Gerçek Python v1.7 pencere görüntüleri uygulamanın Windows şeffaflık anahtarıyla özgün temsili arka planlara yerleştirildi; kontroller otomatik gizleniyor. Şarkı çalmıyor, kişisel masaüstü görüntüsü bulunmuyor.*
+
 ---
 
 <a id="tr"></a>
