@@ -50,6 +50,17 @@ Sabit temsili çalışma alanı penceresi üzerinde gerçek uygulamanın sekiz k
 
 </details>
 
+<details>
+<summary>▶ Pastel background · Georgia + Pink / Pastel arka plan · Georgia + Pembe (GIF, 5.6 s)</summary>
+
+![Actual Georgia text with pink active line over an original minimal pastel background](screenshots/transparent-pastel.gif)
+
+Eight actual application frames with original sample text, a soft stationary pastel background, Georgia type and the Pink active-line setting. Silent, 5.6-second loop. No real media or personal desktop capture.
+
+Özgün örnek metinle sekiz gerçek uygulama karesi; yumuşak sabit pastel arka plan, Georgia yazı tipi ve Pembe etkin satır ayarı. Sessiz, 5,6 saniyelik döngü; gerçek medya veya kişisel masaüstü görüntüsü yok.
+
+</details>
+
 ---
 
 <a id="tr"></a>
