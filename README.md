@@ -28,6 +28,28 @@
 
 *Gerçek uygulama görüntüleri: Forest/Midnight Python v1.6; açık temalar Python v1.7 kaynak önizlemesi. Özgün sentetik örnek metin; şarkı çalınmıyor. v1.7 kaynak güncellemesidir, yeni EXE yayınlandığı anlamına gelmez.*
 
+
+### Transparent background mode / Şeffaf arka plan modu
+
+| Dark desktop example (Forest) | Light desktop example (Lavender cloud) |
+| :---: | :---: |
+| ![Actual transparent overlay over a synthetic dark background](screenshots/transparent-dark.png) | ![Actual transparent overlay over a synthetic light background](screenshots/transparent-light.png) |
+
+*Transparent background is a display mode, not a fourteenth theme. Actual Python v1.7 overlay-window captures composited over original synthetic backgrounds using the application's real Windows transparency key; auto-hide controls are active. No music is playing and no personal desktop was captured.*
+
+*Şeffaf arka plan on dördüncü tema değil, temalardan bağımsız bir görüntüleme modudur. Gerçek Python v1.7 pencere görüntüleri uygulamanın Windows şeffaflık anahtarıyla özgün temsili arka planlara yerleştirildi; kontroller otomatik gizleniyor. Şarkı çalmıyor, kişisel masaüstü görüntüsü bulunmuyor.*
+
+<details>
+<summary>▶ Silent animated demo / Sessiz hareketli örnek (GIF, 5.6 s)</summary>
+
+![Actual transparent UI with advancing original sample lines over a stationary synthetic background](screenshots/transparent-motion.gif)
+
+Eight actual application frames with a stationary mock workspace window (5.6 seconds per loop): the demo table, chart and navigation stay visible between the advancing lyric lines. No music, personal desktop or real media playback. Static examples above remain available without animation.
+
+Sabit temsili çalışma alanı penceresi üzerinde gerçek uygulamanın sekiz karesi (her döngü 5,6 saniye): örnek tablo, grafik ve menü ilerleyen sözlerin arkasından görünür. Müzik, kişisel masaüstü veya gerçek medya oynatma yoktur. Animasyonsuz örnekler yukarıda.
+
+</details>
+
 ---
 
 <a id="tr"></a>
