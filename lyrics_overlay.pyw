@@ -13,6 +13,7 @@ import base64
 import dataclasses
 import html
 import json
+import math
 import os
 import queue
 import re
@@ -242,7 +243,7 @@ lock = threading.Lock()
 state = {
     "title": "", "artist": "", "duration": 0.0, "position": 0.0,
     "pos_time": time.monotonic(), "playing": False, "has_media": False,
-    "lyrics_times": [], "lyrics_lines": [], "message": "Waiting for music...",
+    "lyrics_times": [], "lyrics_lines": [], "lyrics_synced": False, "message": "Waiting for music...",
     "token": 0, "key": None, "offset": 0.0, "rec_duration": 0,
     "scroll_offset": 0, "scroll_time": 0.0, "source": "", "note": "",
     "alts": [], "alt_idx": 0, "deep_done": False, "deep_running": False,
@@ -1052,6 +1053,7 @@ def set_lyrics(c, note, duration):
         lines = c.plain_lines
         times = estimate_times(len(lines), duration if duration > 0 else c.duration)
     state["lyrics_times"], state["lyrics_lines"] = times, lines
+    state["lyrics_synced"] = bool(c.times and c.verified)
     state["message"] = ""
     state["rec_duration"] = int(c.duration)
     state["source"] = c.source
@@ -1220,6 +1222,7 @@ def new_song(title, artist, duration, manual=None, force=False):
         state["token"] += 1
         token = state["token"]
         state["lyrics_times"], state["lyrics_lines"] = [], []
+        state["lyrics_synced"] = False
         state["offset"] = saved_offset(title, artist)
         state["rec_duration"] = 0
         state["scroll_offset"] = 0
@@ -1253,6 +1256,77 @@ def song_clock(s):
 
 def clamped_index(times, lt, scroll):
     return max(-1, min(bisect_right(times, lt) - 1 + scroll, len(times) - 1))
+
+
+# Display a cue only before a genuinely timestamped upcoming nonempty line.
+ENTRY_CUE_MODES = ("line", "dots", "countdown", "off")
+ENTRY_CUE_SECONDS = 3.0
+ENTRY_GAP_SECONDS = 8.0
+
+
+def entry_cue_mode(value):
+    return value if isinstance(value, str) and value in ENTRY_CUE_MODES else "line"
+
+
+def entry_cue(times, lines, position, *, mode="line", synced=False, scroll=0,
+              has_media=True):
+    """Return (line index, progress, seconds) in the last three seconds.
+
+    A first nonempty line, a blank LRC marker, or a long start-to-start gap
+    qualifies. A long gap is only a cue to the next timed line, not proof
+    that the previous line has stopped being sung. No estimated timing.
+    """
+    if (entry_cue_mode(mode) == "off" or not synced or scroll or not has_media
+            or not times or len(times) != len(lines) or not math.isfinite(position)):
+        return None
+    index = bisect_right(times, position)
+    while index < len(lines) and not lines[index].strip():
+        index += 1
+    if index >= len(lines):
+        return None
+    target = times[index]
+    if not math.isfinite(target):
+        return None
+    remaining = target - position
+    if not 0 < remaining <= ENTRY_CUE_SECONDS:
+        return None
+    previous = index - 1
+    while previous >= 0 and not lines[previous].strip():
+        previous -= 1
+    first = previous < 0
+    blank_now = index > 0 and times[index - 1] <= position and not lines[index - 1].strip()
+    long_gap = not first and target - times[previous] >= ENTRY_GAP_SECONDS
+    if not (first or blank_now or long_gap):
+        return None
+    return index, max(0.0, min(1.0, 1.0 - remaining / ENTRY_CUE_SECONDS)), math.ceil(remaining)
+
+
+def paint_entry_cue(canvas, center, cue, mode, accent, muted, outline, font):
+    """Draw only lightweight tagged shapes, leaving lyric text untouched."""
+    canvas.delete("entry-cue")
+    if center is None or cue is None or mode == "off":
+        return
+    x, y = center
+    _, progress, seconds = cue
+    tag = "entry-cue"
+    if mode == "line":
+        left, right = x - 32, x + 32
+        canvas.create_line(left, y, right, y, fill=outline, width=5, tags=tag)
+        canvas.create_line(left, y, right, y, fill=muted, width=3, tags=tag)
+        if progress > 0:
+            canvas.create_line(left, y, left + 64 * progress, y, fill=accent, width=3, tags=tag)
+    elif mode == "dots":
+        lit = 4 - seconds
+        for i in range(3):
+            dx = x + (i - 1) * 13
+            canvas.create_oval(dx - 3, y - 3, dx + 3, y + 3,
+                               fill=accent if i < lit else muted, outline=outline,
+                               width=1, tags=tag)
+    elif mode == "countdown":
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            canvas.create_text(x + dx, y + dy, text=str(seconds), font=font,
+                               fill=outline, tags=tag)
+        canvas.create_text(x, y, text=str(seconds), font=font, fill=accent, tags=tag)
 
 
 # ====== UI ======  (everything below needs Windows + tkinter)
@@ -1348,6 +1422,7 @@ def main():
     transparent = bool(settings.get("transparent", False))
     autohide = bool(settings.get("autohide", True))
     snap_enabled = bool(settings.get("snap", True))
+    cue_mode = entry_cue_mode(settings.get("entry_cue", "line"))
     SNAP_DISTANCE = 16       # pixels: how close to an edge before the window snaps to it
 
     KEY = "#010203"          # color that becomes see-through in transparent mode
@@ -1396,6 +1471,7 @@ def main():
                             state["token"] += 1
                             state["message"] = "Waiting for music..."
                             state["lyrics_times"], state["lyrics_lines"] = [], []
+                            state["lyrics_synced"] = False
                             state["source"] = ""
                             state["note"] = ""
                 else:
@@ -1573,6 +1649,7 @@ def main():
                 settings["transparent"] = transparent
                 settings["autohide"] = autohide
                 settings["snap"] = snap_enabled
+                settings["entry_cue"] = cue_mode
                 _save_settings_locked(settings)
         except Exception:
             pass
@@ -1701,14 +1778,16 @@ def main():
     grip.bind("<ButtonRelease-1>", lambda e: persist())
 
     # ---------- Lyrics canvas ----------
-    _draw = {"sig": None, "rects": [], "gap": 8}
+    _draw = {"sig": None, "rects": [], "gap": 8, "cue_center": None, "cue_sig": None}
 
     def request_redraw():
         _draw["sig"] = None
 
-    def render(items, footer, bottom_pad=0):
+    def render(items, footer, bottom_pad=0, entry_slot=None):
         """items: five strings (two before, the current line, two after)."""
         canvas.delete("all")
+        _draw["cue_center"] = None
+        _draw["cue_sig"] = None
         W, H = canvas.winfo_width(), canvas.winfo_height()
         if W < 60 or H < 40:
             return
@@ -1737,8 +1816,11 @@ def main():
         y = ys[2] + ha
         for k in (3, 4):
             if heights[k]:
-                y += gap
+                extra = 13 if k == entry_slot else 0
+                y += gap + extra
                 ys[k] = y
+                if extra and 8 <= y - (gap + extra) / 2 <= H - bottom_pad - 12:
+                    _draw["cue_center"] = (cx, y - (gap + extra) / 2)
                 y += heights[k]
 
         rects = []
@@ -1884,6 +1966,12 @@ def main():
         snap_enabled = not snap_enabled
         persist()
 
+    def change_entry_cue(mode):
+        nonlocal cue_mode
+        cue_mode = entry_cue_mode(mode)
+        request_redraw()
+        persist()
+
     def open_log():
         try:
             if not os.path.exists(LOG_FILE):
@@ -1936,6 +2024,12 @@ def main():
         menu.add_command(label=mark(transparent) + "Transparent background", command=toggle_transparent)
         menu.add_command(label=mark(autohide) + "Auto-hide controls", command=toggle_autohide)
         menu.add_command(label=mark(snap_enabled) + "Snap to screen edges", command=toggle_snap)
+        m_cue = tk.Menu(menu, **opts)
+        for mode, label in (("line", "Filling line"), ("dots", "Three dots"),
+                            ("countdown", "3-2-1 countdown"), ("off", "Off")):
+            m_cue.add_command(label=mark(cue_mode == mode) + label,
+                              command=lambda mode=mode: change_entry_cue(mode))
+        menu.add_cascade(label="Lyrics entry cue", menu=m_cue)
         menu.add_separator()
         menu.add_command(label="Next lyrics result", command=next_result)
         menu.add_command(label="Clear saved lyrics", command=cache_clear)
@@ -2108,11 +2202,26 @@ def main():
             footer = footer if len(footer) < 80 else footer[:77] + "..."
 
         bottom_pad = (panel.winfo_height() or panel.winfo_reqheight()) if (ctl["visible"] and autohide) else 0
+        cue = entry_cue(times, lines, lt, mode=cue_mode, synced=s["lyrics_synced"],
+                        scroll=scroll, has_media=s["has_media"])
+        entry_slot = cue[0] - idx + 2 if cue is not None and times else None
+        if entry_slot not in (3, 4):
+            entry_slot = None
+            cue = None
         sig = (tuple(items), footer, canvas.winfo_width(), canvas.winfo_height(), bottom_pad,
-               theme_name, active_color_name, font_family, font_size, transparent)
+               theme_name, active_color_name, font_family, font_size, transparent, entry_slot)
         if sig != _draw["sig"]:
-            render(items, footer, bottom_pad)
+            render(items, footer, bottom_pad, entry_slot)
             _draw["sig"] = sig
+        # The current playback clock already freezes when paused. Recalculate on seek,
+        # correction, candidate change and return from manual scrolling; never animate
+        # by wall time independently from the media clock.
+        cue_sig = (cue_mode, _draw["cue_center"],
+                   (round(cue[1], 2) if cue_mode == "line" else cue[2]) if cue else None)
+        if cue_sig != _draw["cue_sig"]:
+            paint_entry_cue(canvas, _draw["cue_center"], cue, cue_mode,
+                            active_color(), line_color(2), outline_color(), f_small)
+            _draw["cue_sig"] = cue_sig
         root.after(100, refresh)
 
     refresh()
