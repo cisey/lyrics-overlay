@@ -14,3 +14,7 @@ Windows additionally exercises the real Tk entry point and settings menu using a
 
 
 For the three reproducible own-window images on Windows (optional): set LYRICS_ENTRY_CUE_SCREENSHOTS to the existing local screenshots directory and run the test suite. The capture checks that the window belongs to the test process. No media polling, lyrics fetching or personal desktop capture.
+
+### Physical Windows Chrome playback check (31 December 2026)
+
+The pilot used the real Windows media session reported by Chrome while playing a local original 36-second audio fixture (synthetic speech with exact entry timestamps). No commercial music, external lyrics provider, account data or network requests were used. The filling cue appeared at playback 7.036 s for a 10.000 s target and was removed at 10.091 s; a seek to 28.666 s triggered the 29 s cue. Five paused observations stayed at 28.666 s, and resume removed the cue when the target arrived. The browser reported 36.00/36.00 at completion. All three visual modes and Off were exercised separately in the real Tk acceptance test. This validates the media-clock integration, not every third-party lyrics provider or song.
