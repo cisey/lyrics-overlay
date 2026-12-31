@@ -29,6 +29,18 @@
 *Gerçek uygulama görüntüleri: Forest/Midnight Python v1.6; açık temalar Python v1.7 kaynak önizlemesi. Özgün sentetik örnek metin; şarkı çalınmıyor. v1.7 kaynak güncellemesidir, yeni EXE yayınlandığı anlamına gelmez.*
 
 
+### Lyrics entry cue / Söz giriş göstergesi
+
+| Filling line (default) | Three dots | 3–2–1 countdown |
+| :---: | :---: | :---: |
+| ![Filling line in the real Python overlay](screenshots/entry-cue-line.png) | ![Three dots in the real Python overlay](screenshots/entry-cue-dots.png) | ![Numeric countdown in the real Python overlay](screenshots/entry-cue-countdown.png) |
+
+Settings **Lyrics entry cue**: choose any of the three styles or **Off**. A cue appears during the last three seconds before the first timed line or a sufficiently long gap, never for estimated timing. The existing playback clock and sync offset are used. A long interval is only a next-line cue, not a guarantee of instrumental silence.
+
+Ayarlar **Lyrics entry cue**: ince dolan çizgi (varsayılan), üç nokta, 3–2–1 veya kapalı. İlk girişten veya uzun aradan önce son üç saniyede belirir; tahmini zamanlamada gösterilmez. Uzun ara, kesin enstrümantal sessizlik anlamına gelmez.
+
+*Actual Python pilot UI captures with synthetic placeholder text; no song, music playback or personal desktop capture. [Technical details and tests](ENTRY_CUE.md).*
+
 ### Transparent background mode / Şeffaf arka plan modu
 
 | Dark desktop example (Forest) | Light desktop example (Lavender cloud) |
