@@ -17,6 +17,7 @@ import math
 import os
 import queue
 import re
+import string
 import threading
 import time
 import unicodedata
@@ -45,6 +46,7 @@ LOG_FILE = os.path.join(HOME, ".lyrics_overlay.log")
 CACHE_FILE = os.path.join(HOME, ".lyrics_overlay_cache.json")
 CACHE_MAX = 300             # remembered songs
 MAX_ALTS = 12               # alternative results kept for the "Next" button
+MAX_PROVIDER_RESPONSE_BYTES = 2 * 1024 * 1024  # bounded JSON / JSONP response per request
 
 MAX_DURATION = 600          # seconds: longer videos are not treated as songs
 DURATION_TOLERANCE = 25     # seconds: "same recording" window
@@ -545,12 +547,69 @@ def choose(cands, duration, manual):
 
 
 # ---------- Sources ----------
+def _require_https(url):
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        raise ValueError("Provider request requires HTTPS")
+
+
+class _HTTPSOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Check the target before urllib can send a redirected request."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _require_https(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        # urllib's default redirect handler drains the entire intermediate body
+        # via fp.read(). It isn't needed here: close instead of downloading it.
+        target = headers.get("location") or headers.get("uri")
+        if not target:
+            return
+        try:
+            parts = urllib.parse.urlsplit(target)
+            if not parts.path and parts.netloc:
+                target = urllib.parse.urlunsplit(parts._replace(path="/"))
+            target = urllib.parse.urljoin(req.full_url, urllib.parse.quote(
+                target, encoding="iso-8859-1", safe=string.punctuation))
+            new = self.redirect_request(req, fp, code, msg, headers, target)
+            if new is None:
+                return
+            visited = getattr(req, "redirect_dict", {})
+            if visited.get(target, 0) >= self.max_repeats or len(visited) >= self.max_redirections:
+                raise ValueError("Provider redirect limit exceeded")
+            visited[target] = visited.get(target, 0) + 1
+            new.redirect_dict = visited
+        finally:
+            fp.close()
+        return self.parent.open(new, timeout=req.timeout)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+def _provider_response_bytes(response):
+    limit = MAX_PROVIDER_RESPONSE_BYTES
+    try:
+        length = int(response.headers.get("Content-Length", ""))
+    except (TypeError, ValueError):
+        length = None
+    if length is not None and length > limit:
+        raise ValueError("Provider response exceeds size limit")
+    # A length can be missing or false. Read at most one byte over our limit,
+    # rejecting instead of parsing a truncated document.
+    payload = response.read(limit + 1)
+    if len(payload) > limit:
+        raise ValueError("Provider response exceeds size limit")
+    return payload
+
+
 def http_json(url, headers=None, data=None, timeout=8):
+    _require_https(url)
     h = {"User-Agent": UA}
     h.update(headers or {})
     req = urllib.request.Request(url, data=data, headers=h)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        text = r.read().decode("utf-8", "replace").lstrip("\ufeff").strip()
+    opener = urllib.request.build_opener(_HTTPSOnlyRedirect())
+    with opener.open(req, timeout=timeout) as r:
+        text = _provider_response_bytes(r).decode("utf-8", "replace").lstrip("\ufeff").strip()
     if text and text[0] not in "{[":
         m = re.match(r"^[\w.$]+\((.*)\);?\s*$", text, re.S)   # callback({...})
         if m:
@@ -679,13 +738,7 @@ KUGOU_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 
 def _kugou_get(host, path_qs):
-    last = None
-    for scheme in ("https", "http"):
-        try:
-            return http_json(scheme + "://" + host + path_qs, headers=KUGOU_HEADERS)
-        except Exception as e:
-            last = e
-    raise last
+    return http_json("https://" + host + path_qs, headers=KUGOU_HEADERS)
 
 
 def _kugou_lrc(song_hash, keyword, duration):
